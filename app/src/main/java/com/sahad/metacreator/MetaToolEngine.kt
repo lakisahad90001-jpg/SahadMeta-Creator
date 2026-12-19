@@ -521,7 +521,7 @@ class MetaToolEngine(
 
             when (state) {
                 "CODE" -> {
-                    Logger.log("📩 $tag Meta AI code page reached (skipping code)")
+                    Logger.log("📩 $tag Meta AI code page reached (switching directly to Muse AI)")
                     return true
                 }
                 "GET_STARTED" -> {
@@ -589,6 +589,7 @@ class MetaToolEngine(
     }
 
     private suspend fun stepMuseEmail(addr: String): Boolean {
+        ignoredMailIds = mail.snapshotMessageIds()
         withContext(Dispatchers.Main) { web.loadUrl(Config.MUSE_URL) }
         delay(1800)
         val loaded = waitFor(
@@ -598,17 +599,37 @@ class MetaToolEngine(
         if (!loaded) return false
         delay(1500)
 
+        val alreadyCodeOrSuspend = unquote(eval("""
+            (function(){
+              var t=(document.body.innerText||'').toLowerCase();
+              return t.indexOf('suspend')>=0 || !!document.querySelector('input[maxlength="1"]') ||
+                (t.indexOf('code')>=0 && t.indexOf('enter')>=0);
+            })()
+        """)) == "true"
+        if (alreadyCodeOrSuspend) {
+            Logger.log("➡️ $tag Muse session auto-detected")
+            return true
+        }
+
         repeat(3) {
             if (unquote(eval(museEmailReadyJs)) == "true") return@repeat
             val clicked = clickText(
-                listOf("Continue with email", "Use email", "Sign up", "Log in", "Sign in", "Get started"),
+                listOf("Continue as", "Continue with Meta", "Continue with email", "Use email", "Sign up", "Log in", "Sign in", "Get started"),
                 partial = true
             )
-            if (clicked) Logger.log("👆 $tag Muse clicked login/email option")
+            if (clicked) Logger.log("👆 $tag Muse clicked login option")
             delay(1800)
+            val nowCodeOrSuspend = unquote(eval("""
+                (function(){
+                  var t=(document.body.innerText||'').toLowerCase();
+                  return t.indexOf('suspend')>=0 || !!document.querySelector('input[maxlength="1"]') ||
+                    (t.indexOf('code')>=0 && t.indexOf('enter')>=0);
+                })()
+            """)) == "true"
+            if (nowCodeOrSuspend) return true
         }
 
-        val ready = waitFor(museEmailReadyJs, 25_000)
+        val ready = waitFor(museEmailReadyJs, 20_000)
         if (!ready) {
             val snippet = unquote(eval("(document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,90)"))
             if (snippet.isNotBlank()) Logger.log("📄 $tag Muse page: $snippet")
@@ -623,6 +644,7 @@ class MetaToolEngine(
 
         val moved = waitFor(
             "document.body.innerText.toLowerCase().indexOf('code')>=0 || " +
+                    "document.body.innerText.toLowerCase().indexOf('suspend')>=0 || " +
                     "!!document.querySelector('input[maxlength=\"1\"]') || !($museEmailReadyJs)",
             15_000
         )
@@ -630,6 +652,14 @@ class MetaToolEngine(
     }
 
     private suspend fun stepCode(): Boolean {
+        val alreadySuspendOrCaptcha = unquote(eval("""
+            (function(){
+              var t=(document.body.innerText||'').toLowerCase();
+              return t.indexOf('suspend')>=0 || !!document.querySelector('img[src^="data:image"],img[alt*=aptcha]');
+            })()
+        """)) == "true"
+        if (alreadySuspendOrCaptcha) return true
+
         val code = mail.pollForCode(ignoreIds = ignoredMailIds) ?: return false
         if (!running) return false
         Logger.log("🔑 $tag Muse code $code")
@@ -676,6 +706,11 @@ class MetaToolEngine(
             }
             delay(900)
             clickNextOrContinue()
+            delay(2500)
+            val errTxt = unquote(eval("(document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,110)"))
+            if (errTxt.lowercase().contains("cannot finish")) {
+                Logger.log("⚠️ $tag Muse: $errTxt")
+            }
             return true
         }
         if (!fill(listOf("input[name=confirmation_code]", "input[name=code]",
@@ -960,10 +995,6 @@ class MetaToolEngine(
                 Logger.log("⚠️ $tag meta signup didn't reach code screen, continuing")
             }
 
-            Logger.log("⏳ $tag waiting for batch data clear")
-            clearGate.arriveAndWait(slotIndex, onClearAllCookies)
-            Logger.log("🧹 $tag cleared, switching to Muse AI")
-
             attempt("muse", { stepMuseEmail(addr) })
             attempt("code", { stepCode() })
             attempt("suspension", { stepSuspensionContinue() })
@@ -1002,7 +1033,6 @@ class MetaToolEngine(
                 saveDebugShot()
             }
         } finally {
-            runCatching { clearGate.dropOut(slotIndex, onClearAllCookies) }
             solver.close()
             onFinished(success)
         }
