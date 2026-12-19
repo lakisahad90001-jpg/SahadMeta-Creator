@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -40,6 +41,7 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
     private lateinit var resultView: TextView
     private lateinit var tvStatus: TextView
     private lateinit var tvSelfieBadge: TextView
+    private lateinit var btnToggleBall: AppCompatButton
     private lateinit var grid: GridLayout
     private lateinit var webTabContainer: LinearLayout
     private lateinit var controlPanel: LinearLayout
@@ -48,8 +50,10 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
 
     private val webViews = mutableListOf<WebView>()
     private val cellBoxes = mutableListOf<LinearLayout>()
+    private val webHolders = mutableListOf<LinearLayout>()
     private val engines = mutableListOf<MetaToolEngine>()
     private var job: Job? = null
+    private var clearLogJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Main)
     private var previewHost: ViewGroup? = null
     private var zoomedSlot: Int = -1
@@ -66,11 +70,13 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         resultView = findViewById(R.id.resultView)
         tvStatus = findViewById(R.id.tvStatus)
         tvSelfieBadge = findViewById(R.id.tvSelfieBadge)
+        btnToggleBall = findViewById(R.id.btnToggleBall)
         grid = findViewById(R.id.grid)
         webTabContainer = findViewById(R.id.webTabContainer)
         controlPanel = findViewById(R.id.controlPanel)
         tabs = findViewById(R.id.tabs)
 
+        btnToggleBall.setOnClickListener { toggleFloatingBall() }
         findViewById<AppCompatButton>(R.id.startBtn).setOnClickListener { startFlow() }
         findViewById<AppCompatButton>(R.id.stopBtn).setOnClickListener { stopFlow() }
         findViewById<AppCompatButton>(R.id.clearBtn).setOnClickListener { clearWebData() }
@@ -107,8 +113,9 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         tabs.getTabAt(0)?.select()
         controlPanel.bringToFront()
 
-        ensurePermissionsAndService()
+        requestNotificationPermIfNeeded()
         EngineHost.controller = this
+        FloatingToolService.onStateChanged = { runOnUiThread { updateBadges() } }
         Logger.addSink(this)
         ResultStore.addListener(this)
         renderResults()
@@ -120,20 +127,12 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
 
     override fun onResume() {
         super.onResume()
-        FloatingToolService.setAppVisible(true)
-        if (Settings.canDrawOverlays(this) && !FloatingToolService.isRunning) {
-            startFloatingService()
-        }
         updateBadges()
     }
 
-    override fun onPause() {
-        FloatingToolService.setAppVisible(false)
-        super.onPause()
-    }
-
     override fun onDestroy() {
-        FloatingToolService.setAppVisible(false)
+        clearLogJob?.cancel()
+        FloatingToolService.onStateChanged = null
         attachPreview(null)
         engines.forEach { it.stop() }
         job?.cancel()
@@ -145,16 +144,48 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         super.onDestroy()
     }
 
+    private fun toggleFloatingBall() {
+        if (FloatingToolService.isRunning) {
+            stopService(Intent(this, FloatingToolService::class.java))
+            Toast.makeText(this, "Ball OFF", Toast.LENGTH_SHORT).show()
+        } else {
+            if (!Settings.canDrawOverlays(this)) {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+                Toast.makeText(this, "Overlay permission দিয়ে আবার Ball বাটনে চাপ দিন", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val intent = Intent(this, FloatingToolService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
+            else startService(intent)
+            Toast.makeText(this, "Ball ON", Toast.LENGTH_SHORT).show()
+        }
+        updateBadges()
+    }
+
     private fun updateBadges() {
+        if (FloatingToolService.isRunning) {
+            btnToggleBall.text = "⚡ Ball ON"
+            btnToggleBall.setBackgroundResource(R.drawable.btn_primary)
+            btnToggleBall.setTextColor(Color.WHITE)
+        } else {
+            btnToggleBall.text = "⚡ Ball"
+            btnToggleBall.setBackgroundResource(R.drawable.btn_slate)
+            btnToggleBall.setTextColor(Color.parseColor("#CBD5E1"))
+        }
         if (SelfieStore.exists(this)) {
-            tvSelfieBadge.text = "📷 Selfie OK"
+            tvSelfieBadge.text = "📷 Selfie"
             tvSelfieBadge.setTextColor(Color.parseColor("#34D399"))
         } else {
-            tvSelfieBadge.text = "⚠ No Selfie"
+            tvSelfieBadge.text = "⚠ Selfie"
             tvSelfieBadge.setTextColor(Color.parseColor("#FBBF24"))
         }
         if (isRunning()) {
-            tvStatus.text = "● RUNNING"
+            tvStatus.text = "● RUN"
             tvStatus.setTextColor(Color.parseColor("#34D399"))
         } else {
             tvStatus.text = "● READY"
@@ -167,6 +198,11 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         logScroll.autoFollow()
     }
 
+    override fun onCleared() {
+        logView.text = ""
+        logScroll.jumpToBottom()
+    }
+
     override fun onResultsChanged() = renderResults()
     override fun getPassword(): String = passwordBox.text.toString().ifBlank { "Sahad@123" }
     override fun getCount(): Int = countBox.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -175,13 +211,13 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
     override fun attachPreview(target: ViewGroup?) {
         previewHost = target
         val wv = webViews.firstOrNull() ?: return
-        val cell0 = cellBoxes.firstOrNull() ?: return
+        val holder0 = webHolders.firstOrNull() ?: return
         (wv.parent as? ViewGroup)?.removeView(wv)
         if (target != null) {
             target.removeAllViews()
             target.addView(wv, ViewGroup.LayoutParams(-1, -1))
         } else {
-            cell0.addView(wv, LinearLayout.LayoutParams(-1, -1))
+            holder0.addView(wv, LinearLayout.LayoutParams(-1, -1))
         }
         wv.post { WebViewFactory.applyResponsiveFit(wv) }
     }
@@ -196,6 +232,7 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         }
         webViews.clear()
         cellBoxes.clear()
+        webHolders.clear()
         grid.removeAllViews()
     }
 
@@ -205,19 +242,44 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         updateSlotButtons(-1)
         grid.columnCount = if (n <= 1) 1 else 2
         grid.rowCount = if (n <= 2) 1 else 2
+        val m = (4 * resources.displayMetrics.density).toInt()
+        val pad = (2 * resources.displayMetrics.density).toInt()
+        val headerH = (24 * resources.displayMetrics.density).toInt()
+
         for (i in 0 until n) {
-            val cell = LinearLayout(this).apply {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_card)
+                setPadding(pad, pad, pad, pad)
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0; height = 0
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                     rowSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(m, m, m, m)
                 }
-                setPadding(2, 2, 2, 2)
+            }
+            val title = TextView(this).apply {
+                text = "🌐 W${i + 1}"
+                textSize = 10f
+                setTextColor(Color.parseColor("#38BDF8"))
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(pad * 3, 0, pad * 3, 0)
+                setBackgroundColor(Color.parseColor("#0B1120"))
+                setOnClickListener {
+                    applyGridMode(if (zoomedSlot == i) -1 else i)
+                }
+            }
+            val holder = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
             }
             val wv = WebViewFactory.create(this)
-            cell.addView(wv, LinearLayout.LayoutParams(-1, -1))
-            grid.addView(cell)
-            cellBoxes.add(cell)
+            holder.addView(wv, LinearLayout.LayoutParams(-1, -1))
+            box.addView(title, LinearLayout.LayoutParams(-1, headerH))
+            box.addView(holder, LinearLayout.LayoutParams(-1, 0, 1f))
+
+            grid.addView(box)
+            cellBoxes.add(box)
+            webHolders.add(holder)
             webViews.add(wv)
         }
         previewHost?.let { attachPreview(it) }
@@ -256,11 +318,24 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         webViews.forEach { wv -> wv.post { WebViewFactory.applyResponsiveFit(wv) } }
     }
 
+    private fun scheduleSessionLogAutoClear() {
+        clearLogJob?.cancel()
+        clearLogJob = scope.launch {
+            delay(8000)
+            if (!isRunning()) {
+                Logger.clear()
+                Logger.log("✨ Session log auto-cleared. Ready.")
+            }
+        }
+    }
+
     override fun startFlow(passwordOverride: String?, countOverride: Int?) {
         if (job?.isActive == true) {
             Logger.log("⚠️ Already running")
             return
         }
+        clearLogJob?.cancel()
+        Logger.clear()
         if (!passwordOverride.isNullOrBlank()) passwordBox.setText(passwordOverride)
         if (countOverride != null && countOverride >= 1) countBox.setText(countOverride.toString())
 
@@ -310,10 +385,11 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
                     done += batch
                     if (finishedFlags.any { it } && done < total) delay(2000)
                 }
-                Logger.log("🏁 Batch loop finished")
+                Logger.log("🏁 Session finished (auto-clear in 8s)")
             } finally {
                 job = null
                 updateBadges()
+                scheduleSessionLogAutoClear()
             }
         }
         updateBadges()
@@ -324,7 +400,8 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         job?.cancel()
         job = null
         updateBadges()
-        Logger.log("⏹ Stopped")
+        Logger.log("⏹ Stopped (auto-clear in 8s)")
+        scheduleSessionLogAutoClear()
     }
 
     override fun clearWebData() {
@@ -381,15 +458,7 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         }
     }
 
-    private fun ensurePermissionsAndService() {
-        if (!Settings.canDrawOverlays(this)) {
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-            )
-        }
+    private fun requestNotificationPermIfNeeded() {
         if (Build.VERSION.SDK_INT >= 33) {
             val granted = ContextCompat.checkSelfPermission(
                 this,
@@ -398,17 +467,6 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
             if (!granted) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 77)
             }
-        }
-        if (Settings.canDrawOverlays(this) && !FloatingToolService.isRunning) {
-            startFloatingService()
-        }
-    }
-
-    private fun startFloatingService() {
-        runCatching {
-            val intent = Intent(this, FloatingToolService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
-            else startService(intent)
         }
     }
 

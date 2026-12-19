@@ -71,6 +71,8 @@ class MetaToolEngine(
                 (function(){
                   var el=document.querySelector('$sel');
                   if(!el) return false;
+                  var r=el.getBoundingClientRect();
+                  if(r.width<=0 || r.height<=0) return false;
                   el.focus();
                   var proto=(el.tagName==='TEXTAREA')?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
                   var d=Object.getOwnPropertyDescriptor(proto,'value');
@@ -92,6 +94,8 @@ class MetaToolEngine(
                 (function(){
                   var el=document.querySelector('$sel');
                   if(!el) return false;
+                  var r=el.getBoundingClientRect();
+                  if(r.width<=0 || r.height<=0) return false;
                   el.scrollIntoView({block:'center'});
                   el.click();
                   return true;
@@ -188,7 +192,6 @@ class MetaToolEngine(
         "button[name=websubmit]", "div[role=button][aria-label=Continue]",
         "button[type=submit]", "div[role=button][aria-label=Next]"
     )
-
     private val emailReadyJs =
         "!!document.querySelector('input[type=email],input[name=email],input[name=reg_email__],input[inputmode=email],input[name=contactpoint],input[type=text]')"
 
@@ -219,46 +222,89 @@ class MetaToolEngine(
         return click(submitSel) || clickText(listOf("Continue", "Next"))
     }
 
-    private suspend fun stepGetStarted(): Boolean {
-        val ready = waitFor(
-            "document.body.innerText.toLowerCase().indexOf('get started')>=0 || " +
-                    "!!document.querySelector('select,input[type=date],input[type=password]')",
-            20_000
-        )
-        if (!ready) return false
-        val hasGetStarted = unquote(eval("document.body.innerText.toLowerCase().indexOf('get started')>=0")) == "true"
-        if (hasGetStarted) {
-            val clicked = clickText(listOf("Get started", "Create account"), partial = true)
-            if (clicked) {
-                Logger.log("👉 $tag clicked Get started")
-                delay(2000)
-            }
-            return clicked
-        }
-        return true
+    private suspend fun pickPopupField(triggerWords: List<String>, optionValues: List<String>): Boolean {
+        val trigArr = triggerWords.joinToString(",") { "'$it'" }
+        val trigJs = """
+            (function(){
+              var words=[$trigArr];
+              var els=document.querySelectorAll('button,[role=button],[role=combobox],input,select,div[tabindex],span[role=button]');
+              for(var i=0;i<els.length;i++){
+                var el=els[i];
+                var r=el.getBoundingClientRect();
+                if(r.width<=0 || r.height<=0) continue;
+                var blob=((el.getAttribute('aria-label')||'')+' '+(el.getAttribute('placeholder')||'')+' '+(el.getAttribute('name')||'')+' '+(el.innerText||'')).toLowerCase();
+                if(blob.length>80) continue;
+                for(var j=0;j<words.length;j++){
+                  if(blob.indexOf(words[j])>=0){
+                    el.scrollIntoView({block:'center'});
+                    el.click();
+                    return true;
+                  }
+                }
+              }
+              return false;
+            })()
+        """
+        if (unquote(eval(trigJs)) != "true") return false
+        delay(650)
+
+        val optArr = optionValues.joinToString(",") { "'${it.replace("'", "\\'")}'" }
+        val pickJs = """
+            (function(){
+              var wants=[$optArr];
+              var sels=['[role=dialog] [role=option]','[role=listbox] [role=option]','[role=dialog] [role=radio]','[role=option]','[role=radio]','[role=dialog] li','[role=dialog] button','[role=dialog] span','[role=dialog] div','li'];
+              for(var s=0;s<sels.length;s++){
+                var els=document.querySelectorAll(sels[s]);
+                var best=null; var bestLen=99999;
+                for(var i=0;i<els.length;i++){
+                  var el=els[i];
+                  var r=el.getBoundingClientRect();
+                  if(r.width<=0 || r.height<=0) continue;
+                  var t=(el.innerText||'').trim();
+                  if(!t || t.length>40) continue;
+                  for(var j=0;j<wants.length;j++){
+                    if(t.toLowerCase()===wants[j].toLowerCase() && t.length<bestLen){
+                      best=el; bestLen=t.length;
+                    }
+                  }
+                }
+                if(best){
+                  var clk=best.closest('[role=option],[role=radio],button,li,a,[role=button]') || best;
+                  clk.scrollIntoView({block:'center'});
+                  clk.click();
+                  return true;
+                }
+              }
+              return false;
+            })()
+        """
+        val picked = unquote(eval(pickJs)) == "true"
+        delay(450)
+        clickText(listOf("Set", "Done", "OK"), partial = false)
+        return picked
     }
 
-    private suspend fun stepBirthday(): Boolean {
-        if (unquote(eval("document.body.innerText.toLowerCase().indexOf('get started')>=0")) == "true") {
-            clickText(listOf("Get started"), partial = true)
-            delay(2000)
-        }
+    private suspend fun handleBirthday(): Boolean {
         val day = Random.nextInt(1, 29)
         val month = Random.nextInt(1, 13)
-        val year = Random.nextInt(1980, 2005)
-        val isoDate = "$year-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
-
-        val ready = waitFor(
-            "!!document.querySelector('#day,select[name=birthday_day],select,input[type=date],input[placeholder*=Year],input[placeholder*=YYYY],input[name*=year]')",
-            15_000
+        val year = Random.nextInt(1986, 2003)
+        val monthNames = arrayOf(
+            listOf("January", "Jan", "1", "01"),
+            listOf("February", "Feb", "2", "02"),
+            listOf("March", "Mar", "3", "03"),
+            listOf("April", "Apr", "4", "04"),
+            listOf("May", "5", "05"),
+            listOf("June", "Jun", "6", "06"),
+            listOf("July", "Jul", "7", "07"),
+            listOf("August", "Aug", "8", "08"),
+            listOf("September", "Sep", "Sept", "9", "09"),
+            listOf("October", "Oct", "10"),
+            listOf("November", "Nov", "11"),
+            listOf("December", "Dec", "12")
         )
-        if (!ready) {
-            val preview = unquote(eval("(document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,90)"))
-            if (preview.isNotBlank()) Logger.log("📄 $tag page: $preview")
-            return false
-        }
-
+        val isoDate = "$year-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
         var ok = false
+
         if (unquote(eval("!!document.querySelector('input[type=date]')")) == "true") {
             ok = fill(listOf("input[type=date]"), isoDate)
         }
@@ -305,40 +351,179 @@ class MetaToolEngine(
             ok = unquote(eval(smartSelectJs)) == "true"
         }
         if (!ok) {
-            val dOk = fill(listOf("input[name*=day]", "input[placeholder*=Day]", "input[placeholder*=DD]"), day.toString())
-            val mOk = fill(listOf("input[name*=month]", "input[placeholder*=Month]", "input[placeholder*=MM]"), month.toString())
+            val yOk = pickPopupField(listOf("year", "yyyy"), listOf(year.toString()))
+            val mOk = pickPopupField(listOf("month", "mm"), monthNames[month - 1])
+            val dOk = pickPopupField(listOf("day", "dd"), listOf(day.toString(), day.toString().padStart(2, '0')))
+            ok = yOk && mOk && dOk
+        }
+        if (!ok) {
             val yOk = fill(listOf("input[name*=year]", "input[placeholder*=Year]", "input[placeholder*=YYYY]"), year.toString())
-            ok = dOk && mOk && yOk
+            val mOk = fill(listOf("input[name*=month]", "input[placeholder*=Month]", "input[placeholder*=MM]"), month.toString())
+            val dOk = fill(listOf("input[name*=day]", "input[placeholder*=Day]", "input[placeholder*=DD]"), day.toString())
+            ok = yOk && mOk && dOk
         }
 
-        Logger.log("🎂 $tag $day/$month/$year (ok=$ok)")
-        if (!ok) return false
-        delay(500)
-        return click(submitSel) || clickText(listOf("Continue", "Next"))
+        if (ok) {
+            Logger.log("🎂 $tag $year/${monthNames[month - 1][0]}/$day")
+            delay(500)
+            click(submitSel) || clickText(listOf("Next", "Continue", "Set", "Save"))
+        }
+        return ok
     }
 
-    private suspend fun stepPassword(): Boolean {
-        val ready = waitFor("!!document.querySelector('input[type=password],input[name=password],#password_step_input')", 20_000)
-        if (!ready) return false
-        if (!fill(passSel, password)) return false
-        delay(500)
-        return click(submitSel) || clickText(listOf("Continue", "Next"))
-    }
+    private suspend fun handleFirstAndSurname(): Boolean {
+        val firstNames = listOf("Sahad", "Rafi", "Nabil", "Tanvir", "Siam", "Arif", "Mahmud")
+        val surnames = listOf("Ahmed", "Islam", "Khan", "Hasan", "Rahman", "Hossain")
+        val fn = firstNames.random()
+        val sn = surnames.random()
 
-    private suspend fun stepConfirmSuggestedUsername(): Boolean {
-        delay(1500)
-        return clickText(listOf("Confirm", "Continue", "Next", "Sign up")) || click(submitSel)
-    }
-
-    private suspend fun stepMetaCodeWait(): Boolean {
-        val came = waitFor(
-            "(document.body.innerText.toLowerCase().indexOf('code')>=0 " +
-                    "&& document.body.innerText.toLowerCase().indexOf('email')>=0) || " +
-                    "!!document.querySelector('input[maxlength=\"1\"],input[name=code]')",
-            30_000
+        var fnOk = fill(
+            listOf("input[name*=first]", "input[placeholder*=First]", "input[aria-label*=First]", "input[autocomplete=given-name]"),
+            fn
         )
-        if (came) Logger.log("📩 $tag Meta AI code page reached (skipping code)")
-        return came
+        var snOk = fill(
+            listOf("input[name*=sur]", "input[name*=last]", "input[placeholder*=Sur]", "input[placeholder*=Last]",
+                "input[aria-label*=Sur]", "input[aria-label*=Last]", "input[autocomplete=family-name]"),
+            sn
+        )
+        if (!(fnOk && snOk)) {
+            val twoBoxJs = """
+                (function(){
+                  var boxes=[];
+                  var ins=document.querySelectorAll('input[type=text],input:not([type])');
+                  for(var i=0;i<ins.length;i++){
+                    var r=ins[i].getBoundingClientRect();
+                    if(r.width>0 && r.height>0) boxes.push(ins[i]);
+                  }
+                  if(boxes.length<2) return false;
+                  var proto=HTMLInputElement.prototype;
+                  var d=Object.getOwnPropertyDescriptor(proto,'value');
+                  var vals=['$fn','$sn'];
+                  for(var k=0;k<2;k++){
+                    boxes[k].focus();
+                    if(d&&d.set) d.set.call(boxes[k],vals[k]); else boxes[k].value=vals[k];
+                    boxes[k].dispatchEvent(new Event('input',{bubbles:true}));
+                    boxes[k].dispatchEvent(new Event('change',{bubbles:true}));
+                  }
+                  return true;
+                })()
+            """
+            val filledBoth = unquote(eval(twoBoxJs)) == "true"
+            fnOk = filledBoth
+            snOk = filledBoth
+        }
+        if (fnOk && snOk) {
+            Logger.log("👤 $tag Name: $fn $sn")
+            delay(500)
+            return click(submitSel) || clickText(listOf("Next", "Continue"))
+        }
+        return false
+    }
+
+    private suspend fun stepMetaSignupLoop(): Boolean {
+        val deadline = System.currentTimeMillis() + 150_000
+        var idleRounds = 0
+        var lastLogged = ""
+
+        while (System.currentTimeMillis() < deadline) {
+            if (!running) return false
+
+            val state = unquote(eval("""
+                (function(){
+                  var txt=(document.body.innerText||'').toLowerCase();
+                  var hasPass=!!document.querySelector('input[type=password]');
+                  var hasCodeBox=!!document.querySelector('input[maxlength="1"],input[name=code],input[name=confirmation_code]');
+                  var hasNameBox=!!document.querySelector('input[name*=first],input[placeholder*=First],input[name*=sur],input[name*=last],input[placeholder*=Sur],input[placeholder*=Last],input[autocomplete=given-name]');
+                  var visTextIns=0;
+                  var ins=document.querySelectorAll('input[type=text],input:not([type])');
+                  for(var i=0;i<ins.length;i++){
+                    var r=ins[i].getBoundingClientRect();
+                    if(r.width>0 && r.height>0) visTextIns++;
+                  }
+                  var hasBday=!!document.querySelector('select,input[type=date]') ||
+                    txt.indexOf('birthday')>=0 || txt.indexOf('date of birth')>=0 ||
+                    (txt.indexOf('year')>=0 && txt.indexOf('month')>=0);
+                  if((hasCodeBox || (txt.indexOf('code')>=0 && (txt.indexOf('email')>=0 || txt.indexOf('enter')>=0 || txt.indexOf('sent')>=0)))
+                      && !hasPass && !hasNameBox && txt.indexOf('get started')<0 && txt.indexOf('i agree')<0){
+                    return 'CODE';
+                  }
+                  if(txt.indexOf('get started')>=0) return 'GET_STARTED';
+                  if(hasNameBox || (visTextIns>=2 && txt.indexOf('name')>=0)) return 'NAME';
+                  if(hasBday && txt.indexOf('not now')<0 && txt.indexOf('i agree')<0) return 'BIRTHDAY';
+                  if(hasPass) return 'PASSWORD';
+                  if(txt.indexOf('not now')>=0) return 'NOT_NOW';
+                  if(txt.indexOf('i agree')>=0 || txt.indexOf('agree to meta')>=0) return 'I_AGREE';
+                  return 'OTHER';
+                })()
+            """))
+
+            when (state) {
+                "CODE" -> {
+                    Logger.log("📩 $tag Meta AI code page reached (skipping code)")
+                    return true
+                }
+                "GET_STARTED" -> {
+                    idleRounds = 0
+                    if (clickText(listOf("Get started", "Create account"), partial = true)) {
+                        Logger.log("👉 $tag clicked Get started")
+                    }
+                    delay(2000)
+                }
+                "NAME" -> {
+                    idleRounds = 0
+                    handleFirstAndSurname()
+                    delay(2000)
+                }
+                "BIRTHDAY" -> {
+                    idleRounds = 0
+                    handleBirthday()
+                    delay(2000)
+                }
+                "PASSWORD" -> {
+                    idleRounds = 0
+                    if (fill(passSel, password)) {
+                        Logger.log("🔑 $tag password filled")
+                        delay(400)
+                        click(submitSel) || clickText(listOf("Next", "Continue"))
+                    }
+                    delay(2000)
+                }
+                "NOT_NOW" -> {
+                    idleRounds = 0
+                    if (clickText(listOf("Not now", "Not Now"), partial = false) ||
+                        clickText(listOf("not now"), partial = true)
+                    ) {
+                        Logger.log("⏭️ $tag clicked Not Now")
+                    }
+                    delay(2000)
+                }
+                "I_AGREE" -> {
+                    idleRounds = 0
+                    if (clickText(listOf("I agree", "Agree"), partial = true)) {
+                        Logger.log("✅ $tag clicked I agree")
+                    }
+                    delay(2500)
+                }
+                else -> {
+                    val acted = clickText(listOf("Confirm", "Create", "Sign up", "Next", "Continue"), partial = false)
+                    if (acted) {
+                        delay(2000)
+                    } else {
+                        idleRounds++
+                        if (idleRounds % 4 == 0) {
+                            val snippet = unquote(eval("(document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,95)"))
+                            if (snippet.isNotBlank() && snippet != lastLogged) {
+                                lastLogged = snippet
+                                Logger.log("📄 $tag waiting: $snippet")
+                            }
+                        }
+                        if (idleRounds >= 15) return false
+                        delay(1500)
+                    }
+                }
+            }
+        }
+        return false
     }
 
     private suspend fun stepMuseEmail(addr: String): Boolean {
@@ -568,13 +753,11 @@ class MetaToolEngine(
             attempt("open-meta", { stepOpenMetaAuth() })
             val addr = mail.createInbox()
             attempt("email", { stepEmail(addr) })
-            attempt("get-started", { stepGetStarted() })
-            attempt("birthday", { stepBirthday() })
-            attempt("password", { stepPassword() })
-            attempt("username", { stepConfirmSuggestedUsername() })
+            delay(1500)
+            if (!stepMetaSignupLoop()) {
+                Logger.log("⚠️ $tag meta signup didn't reach code screen, continuing")
+            }
 
-            runCatching { stepMetaCodeWait() }
-            delay(1200)
             Logger.log("⏳ $tag waiting for batch data clear")
             clearGate.arriveAndWait(slotIndex, onClearAllCookies)
             Logger.log("🧹 $tag cleared, switching to Muse AI")

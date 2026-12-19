@@ -8,7 +8,10 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 
 object Logger {
-    interface Sink { fun onLog(line: String) }
+    interface Sink {
+        fun onLog(line: String)
+        fun onCleared() {}
+    }
 
     private val sinks = CopyOnWriteArrayList<Sink>()
     private val historyBuf = mutableListOf<String>()
@@ -18,6 +21,11 @@ object Logger {
     fun addSink(s: Sink) { if (!sinks.contains(s)) sinks.add(s) }
     fun removeSink(s: Sink) { sinks.remove(s) }
     fun history(): List<String> = synchronized(historyBuf) { historyBuf.toList() }
+
+    fun clear() {
+        synchronized(historyBuf) { historyBuf.clear() }
+        sinks.forEach { s -> main.post { s.onCleared() } }
+    }
 
     fun log(msg: String) {
         val line = "[${fmt.format(Date())}] $msg"

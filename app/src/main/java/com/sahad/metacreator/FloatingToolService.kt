@@ -12,9 +12,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -33,24 +31,9 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
 
     companion object {
         @Volatile var isRunning = false
-        @Volatile var appInForeground = false
-        private var instance: FloatingToolService? = null
-
-        fun setAppVisible(visible: Boolean) {
-            appInForeground = visible
-            instance?.let { s ->
-                s.mainHandler.post {
-                    if (visible && !s.panelVisible) {
-                        s.ball?.visibility = View.GONE
-                    } else if (!visible && !s.panelVisible) {
-                        s.ball?.visibility = View.VISIBLE
-                    }
-                }
-            }
-        }
+        var onStateChanged: (() -> Unit)? = null
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var wm: WindowManager
     private var ball: View? = null
     private var panel: View? = null
@@ -70,22 +53,22 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
-        instance = this
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         startForegroundSafe()
         addBall()
         Logger.addSink(this)
         ResultStore.addListener(this)
+        onStateChanged?.invoke()
     }
 
     override fun onDestroy() {
         isRunning = false
-        if (instance === this) instance = null
         EngineHost.controller?.attachPreview(null)
         Logger.removeSink(this)
         ResultStore.removeListener(this)
         ball?.let { runCatching { wm.removeView(it) } }
         panel?.let { runCatching { wm.removeView(it) } }
+        onStateChanged?.invoke()
         super.onDestroy()
     }
 
@@ -105,7 +88,6 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
                 layoutParams = FrameLayout.LayoutParams(22.dp, 22.dp, Gravity.CENTER)
             }
             addView(icon)
-            visibility = if (appInForeground) View.GONE else View.VISIBLE
         }
         val p = WindowManager.LayoutParams(
             46.dp, 46.dp, overlayType(),
@@ -295,7 +277,7 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
         fResult = null
         fWebHost = null
         panelVisible = false
-        ball?.visibility = if (appInForeground) View.GONE else View.VISIBLE
+        ball?.visibility = View.VISIBLE
     }
 
     override fun onLog(line: String) {
@@ -304,6 +286,15 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
             fLogScroll?.autoFollow()
             fMonitorLog?.append(line + "\n")
             fMonitorLogScroll?.autoFollow()
+        }
+    }
+
+    override fun onCleared() {
+        if (panelVisible) {
+            fLog?.text = ""
+            fMonitorLog?.text = ""
+            fLogScroll?.jumpToBottom()
+            fMonitorLogScroll?.jumpToBottom()
         }
     }
 
