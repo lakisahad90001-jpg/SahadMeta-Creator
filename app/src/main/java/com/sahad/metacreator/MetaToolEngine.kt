@@ -174,9 +174,9 @@ class MetaToolEngine(
     }
 
     private suspend fun clickNextOrContinue(): Boolean {
-        if (clickText(listOf("Continue", "Next", "Confirm", "Submit"), partial = false)) return true
+        if (clickText(listOf("Confirm", "Continue", "Next", "Submit"), partial = false)) return true
         if (click(submitSel)) return true
-        return clickText(listOf("Continue", "Next"), partial = true)
+        return clickText(listOf("Confirm", "Continue", "Next"), partial = true)
     }
 
     private suspend fun setSelect(selectors: List<String>, value: String): Boolean {
@@ -208,10 +208,17 @@ class MetaToolEngine(
     }
 
     private val emailSel = listOf(
-        "input[type=email]", "input[name=email]",
+        "input[type=email]", "input[name=email]", "input[name*=email]",
         "input[name=reg_email__]", "input[autocomplete=email]",
         "input[name=identifier]", "input[inputmode=email]",
-        "input[name=contactpoint]", "input[type=text]"
+        "input[name=contactpoint]", "input[placeholder*=mail]",
+        "input[placeholder*=Mail]", "input[type=text]"
+    )
+    private val museEmailSel = listOf(
+        "input[type=email]", "input[name=email]", "input[name*=email]",
+        "input[autocomplete=email]", "input[inputmode=email]",
+        "input[placeholder*=mail]", "input[placeholder*=Mail]",
+        "input[aria-label*=mail]", "input[aria-label*=Mail]"
     )
     private val passSel = listOf(
         "#password_step_input", "input[name=reg_passwd__]",
@@ -223,6 +230,8 @@ class MetaToolEngine(
     )
     private val emailReadyJs =
         "!!document.querySelector('input[type=email],input[name=email],input[name=reg_email__],input[inputmode=email],input[name=contactpoint],input[type=text]')"
+    private val museEmailReadyJs =
+        "!!document.querySelector('input[type=email],input[name*=email],input[autocomplete=email],input[inputmode=email],input[placeholder*=mail],input[placeholder*=Mail],input[aria-label*=mail],input[aria-label*=Mail]')"
 
     private suspend fun stepOpenMetaAuth(): Boolean {
         withContext(Dispatchers.Main) { web.loadUrl(Config.META_SIGNUP_URL) }
@@ -581,50 +590,97 @@ class MetaToolEngine(
 
     private suspend fun stepMuseEmail(addr: String): Boolean {
         withContext(Dispatchers.Main) { web.loadUrl(Config.MUSE_URL) }
-        val loaded = waitFor("document.readyState==='complete'", 30_000)
+        delay(1800)
+        val loaded = waitFor(
+            "window.location.href.indexOf('muse.ai')>=0 && document.readyState==='complete'",
+            35_000
+        )
         if (!loaded) return false
-        delay(1200)
-        if (unquote(eval(emailReadyJs)) != "true") {
-            clickText(listOf("Continue with email", "Use email", "Sign in", "Log in", "Get started"), partial = true)
-            delay(1500)
+        delay(1500)
+
+        repeat(3) {
+            if (unquote(eval(museEmailReadyJs)) == "true") return@repeat
+            val clicked = clickText(
+                listOf("Continue with email", "Use email", "Sign up", "Log in", "Sign in", "Get started"),
+                partial = true
+            )
+            if (clicked) Logger.log("👆 $tag Muse clicked login/email option")
+            delay(1800)
         }
-        val ready = waitFor(emailReadyJs, 25_000)
-        if (!ready) return false
+
+        val ready = waitFor(museEmailReadyJs, 25_000)
+        if (!ready) {
+            val snippet = unquote(eval("(document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,90)"))
+            if (snippet.isNotBlank()) Logger.log("📄 $tag Muse page: $snippet")
+            return false
+        }
+
         ignoredMailIds = mail.snapshotMessageIds()
-        if (!fill(emailSel, addr)) return false
-        delay(600)
-        return clickNextOrContinue()
+        if (!fill(museEmailSel, addr)) return false
+        Logger.log("✉️ $tag Muse email filled")
+        delay(700)
+        if (!clickNextOrContinue()) return false
+
+        val moved = waitFor(
+            "document.body.innerText.toLowerCase().indexOf('code')>=0 || " +
+                    "!!document.querySelector('input[maxlength=\"1\"]') || !($museEmailReadyJs)",
+            15_000
+        )
+        return moved
     }
 
     private suspend fun stepCode(): Boolean {
         val code = mail.pollForCode(ignoreIds = ignoredMailIds) ?: return false
         if (!running) return false
         Logger.log("🔑 $tag Muse code $code")
-        val boxes = unquote(eval("document.querySelectorAll('input[maxlength=\"1\"]').length"))
-            .toIntOrNull() ?: 0
-        if (boxes >= 4) {
+
+        val multiCount = unquote(eval("""
+            (function(){
+              var m1=document.querySelectorAll('input[maxlength="1"]');
+              if(m1.length>=4) return m1.length;
+              var vis=0;
+              var ins=document.querySelectorAll('input[type=text],input[type=tel],input[inputmode=numeric],input:not([type])');
+              for(var i=0;i<ins.length;i++){
+                var r=ins[i].getBoundingClientRect();
+                if(r.width>0 && r.height>0) vis++;
+              }
+              return vis>=4 ? vis : 0;
+            })()
+        """)).toIntOrNull() ?: 0
+
+        if (multiCount >= 4) {
             for ((i, ch) in code.withIndex()) {
                 eval("""
                     (function(){
                       var els=document.querySelectorAll('input[maxlength="1"]');
+                      if(els.length<4){
+                        var arr=[];
+                        var ins=document.querySelectorAll('input[type=text],input[type=tel],input[inputmode=numeric],input:not([type])');
+                        for(var k=0;k<ins.length;k++){
+                          var r=ins[k].getBoundingClientRect();
+                          if(r.width>0 && r.height>0) arr.push(ins[k]);
+                        }
+                        els=arr;
+                      }
                       var el=els[$i]; if(!el) return false;
                       el.focus();
                       var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
                       if(d&&d.set) d.set.call(el,'$ch'); else el.value='$ch';
                       el.dispatchEvent(new Event('input',{bubbles:true}));
                       el.dispatchEvent(new Event('change',{bubbles:true}));
+                      el.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));
                       return true;
                     })()
                 """)
-                delay(150)
+                delay(180)
             }
-            delay(800)
+            delay(900)
             clickNextOrContinue()
             return true
         }
         if (!fill(listOf("input[name=confirmation_code]", "input[name=code]",
                 "input[inputmode=numeric]", "input[type=tel]", "input[type=text]"), code)) return false
-        delay(500)
+        delay(600)
         return clickNextOrContinue()
     }
 
