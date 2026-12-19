@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="300dp"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_panel"
+    android:padding="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/headerTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Sahad ● READY"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView android:id="@+id/btnMin" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="➖"
+            android:padding="6dp" android:textColor="#FFFFFF" />
+
+        <TextView android:id="@+id/btnClose" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="✖"
+            android:padding="6dp" android:textColor="#FF6B6B" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:orientation="horizontal"
+        android:layout_marginBottom="6dp">
+
+        <Button
+            android:id="@+id/fTabControl"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:text="Control"
+            android:textSize="11sp"
+            android:padding="0dp" />
+
+        <Button
+            android:id="@+id/fTabMonitor"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:text="Monitor"
+            android:textSize="11sp"
+            android:padding="0dp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="310dp">
+
+        <LinearLayout
+            android:id="@+id/fControlContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/fPassword"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="2"
+                    android:hint="Password"
+                    android:inputType="text"
+                    android:text="Sahad@123"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#8FA0C0"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/fCount"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:hint="Count"
+                    android:inputType="number"
+                    android:text="4"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#8FA0C0"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:orientation="horizontal">
+
+                <Button android:id="@+id/fStart" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1"
+                    android:text="START" android:textSize="10sp" android:padding="0dp" />
+                <Button android:id="@+id/fStop" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1"
+                    android:text="STOP" android:textSize="10sp" android:padding="0dp" />
+                <Button android:id="@+id/fClear" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1"
+                    android:text="CLEAR" android:textSize="10sp" android:padding="0dp" />
+            </LinearLayout>
+
+            <com.sahad.metacreator.NoJumpScrollView
+                android:id="@+id/fLogScroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_log"
+                android:padding="4dp">
+
+                <TextView android:id="@+id/fLog" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:textColor="#9FB4D8"
+                    android:textSize="10sp" android:fontFamily="monospace" />
+            </com.sahad.metacreator.NoJumpScrollView>
+
+            <Button
+                android:id="@+id/fCopy"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:layout_marginTop="4dp"
+                android:text="COPY RESULTS"
+                android:textSize="10sp"
+                android:padding="0dp" />
+
+            <com.sahad.metacreator.NoJumpScrollView
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:background="@drawable/bg_log"
+                android:padding="4dp">
+
+                <TextView
+                    android:id="@+id/fResult"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#7DFFB0"
+                    android:textSize="10sp"
+                    android:fontFamily="monospace" />
+            </com.sahad.metacreator.NoJumpScrollView>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/fMonitorContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:orientation="horizontal"
+                android:layout_marginBottom="4dp">
+
+                <Button
+                    android:id="@+id/fSubLog"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:text="Live Log"
+                    android:textSize="10sp"
+                    android:padding="0dp" />
+
+                <Button
+                    android:id="@+id/fSubWeb"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:text="WebView"
+                    android:textSize="10sp"
+                    android:padding="0dp" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <com.sahad.metacreator.NoJumpScrollView
+                    android:id="@+id/fMonitorLogScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_log"
+                    android:padding="4dp">
+
+                    <TextView
+                        android:id="@+id/fMonitorLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="#9FB4D8"
+                        android:textSize="10sp"
+                        android:fontFamily="monospace" />
+                </com.sahad.metacreator.NoJumpScrollView>
+
+                <FrameLayout
+                    android:id="@+id/fWebHost"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#000000"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

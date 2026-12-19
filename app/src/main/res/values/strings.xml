@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Sahad Meta Creator</string>
+    <string name="tab_control">Control</string>
+    <string name="tab_webviews">WebViews</string>
+</resources>

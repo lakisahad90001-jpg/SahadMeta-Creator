@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.SahadMetaCreator" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#2F6BFF</item>
+        <item name="android:statusBarColor">#0B1020</item>
+        <item name="android:navigationBarColor">#0B1020</item>
+    </style>
+</resources>

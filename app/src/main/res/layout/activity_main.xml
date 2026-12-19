@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#0B1020">
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#0E1424"
+        app:tabTextColor="#8FA0C0"
+        app:tabSelectedTextColor="#FFFFFF">
+
+        <com.google.android.material.tabs.TabItem
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/tab_control" />
+
+        <com.google.android.material.tabs.TabItem
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/tab_webviews" />
+    </com.google.android.material.tabs.TabLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:id="@+id/webTabContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#0B1020"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/slotBar"
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:background="#0E1424"
+                android:orientation="horizontal"
+                android:paddingHorizontal="4dp">
+
+                <Button android:id="@+id/btnSlotAll" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1"
+                    android:text="All" android:textSize="11sp" android:padding="0dp" />
+                <Button android:id="@+id/btnSlot1" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1"
+                    android:text="W1" android:textSize="11sp" android:padding="0dp" />
+                <Button android:id="@+id/btnSlot2" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1"
+                    android:text="W2" android:textSize="11sp" android:padding="0dp" />
+                <Button android:id="@+id/btnSlot3" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1"
+                    android:text="W3" android:textSize="11sp" android:padding="0dp" />
+                <Button android:id="@+id/btnSlot4" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1"
+                    android:text="W4" android:textSize="11sp" android:padding="0dp" />
+            </LinearLayout>
+
+            <GridLayout
+                android:id="@+id/grid"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="#0B1020"
+                android:columnCount="2"
+                android:rowCount="2" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/controlPanel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#0B1020"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/passwordBox"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="2"
+                    android:hint="Password"
+                    android:inputType="text"
+                    android:text="Sahad@123"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#8FA0C0"
+                    android:textSize="13sp" />
+
+                <EditText
+                    android:id="@+id/countBox"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="Count"
+                    android:inputType="number"
+                    android:text="4"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#8FA0C0"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button android:id="@+id/startBtn" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1"
+                    android:text="START" android:textSize="12sp" />
+                <Button android:id="@+id/stopBtn" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1"
+                    android:text="STOP" android:textSize="12sp" />
+                <Button android:id="@+id/clearBtn" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1"
+                    android:text="CLEAR" android:textSize="12sp" />
+                <Button android:id="@+id/selfieBtn" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1"
+                    android:text="SELFIE" android:textSize="12sp" />
+            </LinearLayout>
+
+            <com.sahad.metacreator.NoJumpScrollView
+                android:id="@+id/logScroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_log"
+                android:padding="6dp">
+
+                <TextView
+                    android:id="@+id/logView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#9FB4D8"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace" />
+            </com.sahad.metacreator.NoJumpScrollView>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="110dp"
+                android:orientation="vertical"
+                android:paddingTop="6dp">
+
+                <Button android:id="@+id/copyBtn" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:text="COPY RESULTS"
+                    android:textSize="11sp" />
+
+                <com.sahad.metacreator.NoJumpScrollView
+                    android:layout_width="match_parent" android:layout_height="0dp"
+                    android:layout_weight="1" android:background="@drawable/bg_log"
+                    android:padding="6dp">
+
+                    <TextView
+                        android:id="@+id/resultView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="#7DFFB0"
+                        android:textSize="11sp"
+                        android:fontFamily="monospace" />
+                </com.sahad.metacreator.NoJumpScrollView>
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>
