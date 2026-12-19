@@ -6,13 +6,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
@@ -20,6 +20,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatButton
 import androidx.core.content.ContextCompat
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.CoroutineScope
@@ -37,10 +38,13 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
     private lateinit var logView: TextView
     private lateinit var logScroll: NoJumpScrollView
     private lateinit var resultView: TextView
+    private lateinit var tvStatus: TextView
+    private lateinit var tvSelfieBadge: TextView
     private lateinit var grid: GridLayout
     private lateinit var webTabContainer: LinearLayout
     private lateinit var controlPanel: LinearLayout
     private lateinit var tabs: TabLayout
+    private lateinit var slotBtns: List<AppCompatButton>
 
     private val webViews = mutableListOf<WebView>()
     private val cellBoxes = mutableListOf<LinearLayout>()
@@ -60,28 +64,38 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         logView = findViewById(R.id.logView)
         logScroll = findViewById(R.id.logScroll)
         resultView = findViewById(R.id.resultView)
+        tvStatus = findViewById(R.id.tvStatus)
+        tvSelfieBadge = findViewById(R.id.tvSelfieBadge)
         grid = findViewById(R.id.grid)
         webTabContainer = findViewById(R.id.webTabContainer)
         controlPanel = findViewById(R.id.controlPanel)
         tabs = findViewById(R.id.tabs)
 
-        findViewById<Button>(R.id.startBtn).setOnClickListener { startFlow() }
-        findViewById<Button>(R.id.stopBtn).setOnClickListener { stopFlow() }
-        findViewById<Button>(R.id.clearBtn).setOnClickListener { clearWebData() }
-        findViewById<Button>(R.id.selfieBtn).setOnClickListener { pickSelfie() }
-        findViewById<Button>(R.id.copyBtn).setOnClickListener { copyResults() }
+        findViewById<AppCompatButton>(R.id.startBtn).setOnClickListener { startFlow() }
+        findViewById<AppCompatButton>(R.id.stopBtn).setOnClickListener { stopFlow() }
+        findViewById<AppCompatButton>(R.id.clearBtn).setOnClickListener { clearWebData() }
+        findViewById<AppCompatButton>(R.id.selfieBtn).setOnClickListener { pickSelfie() }
+        findViewById<AppCompatButton>(R.id.copyBtn).setOnClickListener { copyResults() }
 
-        findViewById<Button>(R.id.btnSlotAll).setOnClickListener { applyGridMode(-1) }
-        findViewById<Button>(R.id.btnSlot1).setOnClickListener { applyGridMode(0) }
-        findViewById<Button>(R.id.btnSlot2).setOnClickListener { applyGridMode(1) }
-        findViewById<Button>(R.id.btnSlot3).setOnClickListener { applyGridMode(2) }
-        findViewById<Button>(R.id.btnSlot4).setOnClickListener { applyGridMode(3) }
+        slotBtns = listOf(
+            findViewById(R.id.btnSlotAll),
+            findViewById(R.id.btnSlot1),
+            findViewById(R.id.btnSlot2),
+            findViewById(R.id.btnSlot3),
+            findViewById(R.id.btnSlot4)
+        )
+        slotBtns[0].setOnClickListener { applyGridMode(-1) }
+        slotBtns[1].setOnClickListener { applyGridMode(0) }
+        slotBtns[2].setOnClickListener { applyGridMode(1) }
+        slotBtns[3].setOnClickListener { applyGridMode(2) }
+        slotBtns[4].setOnClickListener { applyGridMode(3) }
 
         tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
                 if (tab.position == 1) {
                     controlPanel.visibility = View.GONE
                     webTabContainer.bringToFront()
+                    webViews.forEach { wv -> wv.post { WebViewFactory.applyResponsiveFit(wv) } }
                 } else {
                     controlPanel.visibility = View.VISIBLE
                     controlPanel.bringToFront()
@@ -98,6 +112,7 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         Logger.addSink(this)
         ResultStore.addListener(this)
         renderResults()
+        updateBadges()
         if (!SelfieStore.exists(this)) {
             Logger.log("⚠️ No selfie saved — SELFIE বাটন দিয়ে সেট করুন")
         }
@@ -105,12 +120,20 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
 
     override fun onResume() {
         super.onResume()
+        FloatingToolService.setAppVisible(true)
         if (Settings.canDrawOverlays(this) && !FloatingToolService.isRunning) {
             startFloatingService()
         }
+        updateBadges()
+    }
+
+    override fun onPause() {
+        FloatingToolService.setAppVisible(false)
+        super.onPause()
     }
 
     override fun onDestroy() {
+        FloatingToolService.setAppVisible(false)
         attachPreview(null)
         engines.forEach { it.stop() }
         job?.cancel()
@@ -122,17 +145,31 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         super.onDestroy()
     }
 
+    private fun updateBadges() {
+        if (SelfieStore.exists(this)) {
+            tvSelfieBadge.text = "📷 Selfie OK"
+            tvSelfieBadge.setTextColor(Color.parseColor("#34D399"))
+        } else {
+            tvSelfieBadge.text = "⚠ No Selfie"
+            tvSelfieBadge.setTextColor(Color.parseColor("#FBBF24"))
+        }
+        if (isRunning()) {
+            tvStatus.text = "● RUNNING"
+            tvStatus.setTextColor(Color.parseColor("#34D399"))
+        } else {
+            tvStatus.text = "● READY"
+            tvStatus.setTextColor(Color.parseColor("#38BDF8"))
+        }
+    }
+
     override fun onLog(line: String) {
         logView.append(line + "\n")
         logScroll.autoFollow()
     }
 
     override fun onResultsChanged() = renderResults()
-
     override fun getPassword(): String = passwordBox.text.toString().ifBlank { "Sahad@123" }
-
     override fun getCount(): Int = countBox.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
-
     override fun isRunning(): Boolean = job?.isActive == true
 
     override fun attachPreview(target: ViewGroup?) {
@@ -146,6 +183,7 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         } else {
             cell0.addView(wv, LinearLayout.LayoutParams(-1, -1))
         }
+        wv.post { WebViewFactory.applyResponsiveFit(wv) }
     }
 
     private fun destroyWebViews() {
@@ -164,6 +202,7 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
     private fun buildWebViews(n: Int) {
         destroyWebViews()
         zoomedSlot = -1
+        updateSlotButtons(-1)
         grid.columnCount = if (n <= 1) 1 else 2
         grid.rowCount = if (n <= 2) 1 else 2
         for (i in 0 until n) {
@@ -182,11 +221,26 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
             webViews.add(wv)
         }
         previewHost?.let { attachPreview(it) }
+        webViews.forEach { wv -> wv.post { WebViewFactory.applyResponsiveFit(wv) } }
+    }
+
+    private fun updateSlotButtons(active: Int) {
+        val selectedIdx = if (active < 0) 0 else active + 1
+        slotBtns.forEachIndexed { idx, btn ->
+            if (idx == selectedIdx) {
+                btn.setBackgroundResource(R.drawable.btn_primary)
+                btn.setTextColor(Color.WHITE)
+            } else {
+                btn.setBackgroundResource(R.drawable.btn_slate)
+                btn.setTextColor(Color.parseColor("#CBD5E1"))
+            }
+        }
     }
 
     private fun applyGridMode(focusSlot: Int) {
         if (cellBoxes.isEmpty()) return
         zoomedSlot = if (focusSlot in cellBoxes.indices) focusSlot else -1
+        updateSlotButtons(zoomedSlot)
         if (zoomedSlot >= 0) {
             grid.columnCount = 1
             grid.rowCount = 1
@@ -199,6 +253,7 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
             grid.rowCount = if (n <= 2) 1 else 2
             cellBoxes.forEach { it.visibility = View.VISIBLE }
         }
+        webViews.forEach { wv -> wv.post { WebViewFactory.applyResponsiveFit(wv) } }
     }
 
     override fun startFlow(passwordOverride: String?, countOverride: Int?) {
@@ -214,53 +269,61 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
         Logger.log("🚀 Start: $total account(s)")
 
         job = scope.launch {
-            var done = 0
-            while (done < total) {
-                val batch = minOf(Config.MAX_PARALLEL, total - done)
-                if (done > 0) {
-                    clearWebData()
-                    delay(1500)
-                }
-                buildWebViews(batch)
-                engines.clear()
+            updateBadges()
+            try {
+                var done = 0
+                while (done < total) {
+                    val batch = minOf(Config.MAX_PARALLEL, total - done)
+                    if (done > 0) {
+                        clearWebData()
+                        delay(1500)
+                    }
+                    buildWebViews(batch)
+                    engines.clear()
 
-                val gate = ClearGate(batch)
-                val finishedFlags = BooleanArray(batch)
-                val jobs = (0 until batch).map { i ->
-                    val engine = MetaToolEngine(
-                        slotIndex = i,
-                        displaySlot = done + i,
-                        web = webViews[i],
-                        ctx = applicationContext,
-                        password = password,
-                        mail = TempMailApi(),
-                        clearGate = gate,
-                        onClearAllCookies = {
-                            withContext(Dispatchers.Main) {
-                                webViews.forEach { WebViewFactory.clearData(it) }
-                            }
-                        },
-                        onResult = { line ->
-                            ResultStore.add(line)
-                            ResultStore.persist(applicationContext)
-                        },
-                        onFinished = { ok -> finishedFlags[i] = ok }
-                    )
-                    engines.add(engine)
-                    launch { engine.run() }
+                    val gate = ClearGate(batch)
+                    val finishedFlags = BooleanArray(batch)
+                    val jobs = (0 until batch).map { i ->
+                        val engine = MetaToolEngine(
+                            slotIndex = i,
+                            displaySlot = done + i,
+                            web = webViews[i],
+                            ctx = applicationContext,
+                            password = password,
+                            mail = TempMailApi(),
+                            clearGate = gate,
+                            onClearAllCookies = {
+                                withContext(Dispatchers.Main) {
+                                    webViews.forEach { WebViewFactory.clearData(it) }
+                                }
+                            },
+                            onResult = { line ->
+                                ResultStore.add(line)
+                                ResultStore.persist(applicationContext)
+                            },
+                            onFinished = { ok -> finishedFlags[i] = ok }
+                        )
+                        engines.add(engine)
+                        launch { engine.run() }
+                    }
+                    jobs.forEach { it.join() }
+                    done += batch
+                    if (finishedFlags.any { it } && done < total) delay(2000)
                 }
-                jobs.forEach { it.join() }
-                done += batch
-                if (finishedFlags.any { it } && done < total) delay(2000)
+                Logger.log("🏁 Batch loop finished")
+            } finally {
+                job = null
+                updateBadges()
             }
-            Logger.log("🏁 Batch loop finished")
         }
+        updateBadges()
     }
 
     override fun stopFlow() {
         engines.forEach { it.stop() }
         job?.cancel()
         job = null
+        updateBadges()
         Logger.log("⏹ Stopped")
     }
 
@@ -314,6 +377,7 @@ class MainActivity : AppCompatActivity(), EngineHost.Controller, Logger.Sink, Re
             }.getOrDefault(false)
             if (ok) Logger.log("🖼️ Selfie saved")
             else Logger.log("❌ Selfie save failed")
+            updateBadges()
         }
     }
 

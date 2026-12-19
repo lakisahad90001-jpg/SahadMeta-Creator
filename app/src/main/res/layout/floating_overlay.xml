@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="300dp"
+    android:layout_width="304dp"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/bg_panel"
-    android:padding="8dp">
+    android:background="@drawable/bg_card"
+    android:padding="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="32dp"
         android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:gravity="center_vertical"
+        android:layout_marginBottom="6dp">
 
         <TextView
             android:id="@+id/headerTitle"
@@ -18,48 +19,58 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Sahad ● READY"
-            android:textColor="#FFFFFF"
+            android:textColor="#38BDF8"
             android:textSize="12sp"
             android:textStyle="bold" />
 
-        <TextView android:id="@+id/btnMin" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:text="➖"
-            android:padding="6dp" android:textColor="#FFFFFF" />
+        <TextView android:id="@+id/btnMin" android:layout_width="28dp"
+            android:layout_height="26dp" android:gravity="center"
+            android:background="@drawable/btn_slate" android:layout_marginEnd="6dp"
+            android:text="➖" android:textSize="10sp" android:textColor="#F8FAFC" />
 
-        <TextView android:id="@+id/btnClose" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:text="✖"
-            android:padding="6dp" android:textColor="#FF6B6B" />
+        <TextView android:id="@+id/btnClose" android:layout_width="28dp"
+            android:layout_height="26dp" android:gravity="center"
+            android:background="@drawable/btn_danger"
+            android:text="✖" android:textSize="10sp" android:textColor="#FFFFFF" />
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="32dp"
         android:orientation="horizontal"
-        android:layout_marginBottom="6dp">
+        android:layout_marginBottom="8dp">
 
-        <Button
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/fTabControl"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/btn_primary"
             android:text="Control"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
             android:textSize="11sp"
+            android:textStyle="bold"
             android:padding="0dp" />
 
-        <Button
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/fTabMonitor"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:background="@drawable/btn_slate"
             android:text="Monitor"
+            android:textAllCaps="false"
+            android:textColor="#CBD5E1"
             android:textSize="11sp"
+            android:textStyle="bold"
             android:padding="0dp" />
     </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="310dp">
+        android:layout_height="312dp">
 
         <LinearLayout
             android:id="@+id/fControlContainer"
@@ -69,48 +80,60 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:layout_height="36dp"
+                android:orientation="horizontal"
+                android:layout_marginBottom="6dp">
 
                 <EditText
                     android:id="@+id/fPassword"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="match_parent"
                     android:layout_weight="2"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_input"
                     android:hint="Password"
                     android:inputType="text"
+                    android:paddingHorizontal="8dp"
+                    android:singleLine="true"
                     android:text="Sahad@123"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#8FA0C0"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
                     android:textSize="11sp" />
 
                 <EditText
                     android:id="@+id/fCount"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="match_parent"
                     android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:gravity="center"
                     android:hint="Count"
                     android:inputType="number"
-                    android:text="4"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#8FA0C0"
+                    android:singleLine="true"
+                    android:text="1"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
                     android:textSize="11sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="36dp"
-                android:orientation="horizontal">
+                android:layout_height="34dp"
+                android:orientation="horizontal"
+                android:layout_marginBottom="6dp">
 
-                <Button android:id="@+id/fStart" android:layout_width="0dp"
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/fStart" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1.2" android:layout_marginEnd="5dp"
+                    android:background="@drawable/btn_primary" android:text="▶ START" android:textAllCaps="false"
+                    android:textColor="#FFFFFF" android:textSize="10.5sp" android:textStyle="bold" android:padding="0dp" />
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/fStop" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="5dp"
+                    android:background="@drawable/btn_danger" android:text="■ STOP" android:textAllCaps="false"
+                    android:textColor="#FFFFFF" android:textSize="10.5sp" android:textStyle="bold" android:padding="0dp" />
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/fClear" android:layout_width="0dp"
                     android:layout_height="match_parent" android:layout_weight="1"
-                    android:text="START" android:textSize="10sp" android:padding="0dp" />
-                <Button android:id="@+id/fStop" android:layout_width="0dp"
-                    android:layout_height="match_parent" android:layout_weight="1"
-                    android:text="STOP" android:textSize="10sp" android:padding="0dp" />
-                <Button android:id="@+id/fClear" android:layout_width="0dp"
-                    android:layout_height="match_parent" android:layout_weight="1"
-                    android:text="CLEAR" android:textSize="10sp" android:padding="0dp" />
+                    android:background="@drawable/btn_slate" android:text="🧹 CLEAR" android:textAllCaps="false"
+                    android:textColor="#E2E8F0" android:textSize="10.5sp" android:textStyle="bold" android:padding="0dp" />
             </LinearLayout>
 
             <com.sahad.metacreator.NoJumpScrollView
@@ -118,35 +141,39 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:layout_marginTop="4dp"
                 android:background="@drawable/bg_log"
-                android:padding="4dp">
+                android:padding="6dp">
 
                 <TextView android:id="@+id/fLog" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:textColor="#9FB4D8"
+                    android:layout_height="wrap_content" android:textColor="#93C5FD"
                     android:textSize="10sp" android:fontFamily="monospace" />
             </com.sahad.metacreator.NoJumpScrollView>
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/fCopy"
                 android:layout_width="match_parent"
-                android:layout_height="32dp"
-                android:layout_marginTop="4dp"
-                android:text="COPY RESULTS"
+                android:layout_height="30dp"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/btn_emerald"
+                android:text="📋 COPY RESULTS"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
                 android:textSize="10sp"
+                android:textStyle="bold"
                 android:padding="0dp" />
 
             <com.sahad.metacreator.NoJumpScrollView
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
-                android:background="@drawable/bg_log"
-                android:padding="4dp">
+                android:layout_height="58dp"
+                android:background="@drawable/bg_result"
+                android:padding="6dp">
 
                 <TextView
                     android:id="@+id/fResult"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#7DFFB0"
+                    android:textColor="#6EE7B7"
                     android:textSize="10sp"
                     android:fontFamily="monospace" />
             </com.sahad.metacreator.NoJumpScrollView>
@@ -161,27 +188,35 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="32dp"
+                android:layout_height="30dp"
                 android:orientation="horizontal"
-                android:layout_marginBottom="4dp">
+                android:layout_marginBottom="6dp">
 
-                <Button
+                <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/fSubLog"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/btn_primary"
                     android:text="Live Log"
-                    android:textSize="10sp"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold"
                     android:padding="0dp" />
 
-                <Button
+                <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/fSubWeb"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
+                    android:background="@drawable/btn_slate"
                     android:text="WebView"
-                    android:textSize="10sp"
+                    android:textAllCaps="false"
+                    android:textColor="#CBD5E1"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold"
                     android:padding="0dp" />
             </LinearLayout>
 
@@ -195,13 +230,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:background="@drawable/bg_log"
-                    android:padding="4dp">
+                    android:padding="6dp">
 
                     <TextView
                         android:id="@+id/fMonitorLog"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textColor="#9FB4D8"
+                        android:textColor="#93C5FD"
                         android:textSize="10sp"
                         android:fontFamily="monospace" />
                 </com.sahad.metacreator.NoJumpScrollView>

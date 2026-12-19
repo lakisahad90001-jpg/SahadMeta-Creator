@@ -108,20 +108,39 @@ class MetaToolEngine(
             (function(){
               var want=[$arr];
               var partial=$partial;
-              var els=document.querySelectorAll('div[role=button],button,a,span,div');
-              for(var i=0;i<els.length;i++){
-                var t=(els[i].innerText||'').trim();
-                if(!t) continue;
+              function matches(t){
                 for(var j=0;j<want.length;j++){
-                  var ok=partial?(t.toLowerCase().indexOf(want[j].toLowerCase())>=0):(t===want[j]);
-                  if(ok){
-                    els[i].scrollIntoView({block:'center'});
-                    els[i].click();
-                    return true;
+                  if(partial){
+                    if(t.toLowerCase().indexOf(want[j].toLowerCase())>=0) return true;
+                  } else {
+                    if(t===want[j]) return true;
                   }
                 }
+                return false;
               }
-              return false;
+              function pickBest(sel){
+                var els=document.querySelectorAll(sel);
+                var best=null;
+                var bestLen=999999;
+                for(var i=0;i<els.length;i++){
+                  var el=els[i];
+                  var r=el.getBoundingClientRect();
+                  if(r.width<=0 || r.height<=0) continue;
+                  var t=(el.innerText||'').trim();
+                  if(!t || t.length>200) continue;
+                  if(matches(t) && t.length<bestLen){
+                    best=el;
+                    bestLen=t.length;
+                  }
+                }
+                return best;
+              }
+              var target=pickBest('a,button,[role=button],[role=link]') || pickBest('span,div,p,label');
+              if(!target) return false;
+              var clickable=target.closest('a,button,[role=button],[role=link]') || target;
+              clickable.scrollIntoView({block:'center'});
+              clickable.click();
+              return true;
             })()
         """
         return unquote(eval(js)) == "true"
@@ -158,7 +177,8 @@ class MetaToolEngine(
     private val emailSel = listOf(
         "input[type=email]", "input[name=email]",
         "input[name=reg_email__]", "input[autocomplete=email]",
-        "input[name=identifier]"
+        "input[name=identifier]", "input[inputmode=email]",
+        "input[name=contactpoint]", "input[type=text]"
     )
     private val passSel = listOf(
         "#password_step_input", "input[name=reg_passwd__]",
@@ -169,22 +189,28 @@ class MetaToolEngine(
         "button[type=submit]", "div[role=button][aria-label=Next]"
     )
 
+    private val emailReadyJs =
+        "!!document.querySelector('input[type=email],input[name=email],input[name=reg_email__],input[inputmode=email],input[name=contactpoint],input[type=text]')"
+
     private suspend fun stepOpenMetaAuth(): Boolean {
         withContext(Dispatchers.Main) { web.loadUrl(Config.META_SIGNUP_URL) }
         val loaded = waitFor(
             "document.readyState==='complete' && " +
-                    "(document.body.innerText.toLowerCase().indexOf('email')>=0 || " +
-                    "!!document.querySelector('input[type=email],input[name=email]'))",
+                    "(document.body.innerText.toLowerCase().indexOf('email')>=0 || $emailReadyJs)",
             40_000
         )
         if (!loaded) return false
         delay(1000)
-        val hasEmailInput = unquote(eval("!!document.querySelector('input[type=email],input[name=email],input[name=reg_email__]')")) == "true"
-        if (!hasEmailInput) {
-            clickText(listOf("Use mobile number or email address", "Use email", "Continue with email"), partial = true)
-            delay(1500)
+        if (unquote(eval(emailReadyJs)) != "true") {
+            val clicked = clickText(listOf("Use mobile number or email address", "Use email", "Continue with email"), partial = true)
+            if (clicked) Logger.log("👆 $tag clicked email signup option")
+            delay(2000)
+            if (unquote(eval(emailReadyJs)) != "true") {
+                clickText(listOf("Use email", "Email", "Sign up with email"), partial = true)
+                delay(1500)
+            }
         }
-        return waitFor("!!document.querySelector('input[type=email],input[name=email],input[name=reg_email__]')", 20_000)
+        return waitFor(emailReadyJs, 20_000)
     }
 
     private suspend fun stepEmail(addr: String): Boolean {
@@ -237,12 +263,11 @@ class MetaToolEngine(
         val loaded = waitFor("document.readyState==='complete'", 30_000)
         if (!loaded) return false
         delay(1200)
-        val hasEmail = unquote(eval("!!document.querySelector('input[type=email],input[name=email]')")) == "true"
-        if (!hasEmail) {
+        if (unquote(eval(emailReadyJs)) != "true") {
             clickText(listOf("Continue with email", "Sign in", "Log in", "Use email"), partial = true)
             delay(1500)
         }
-        val ready = waitFor("!!document.querySelector('input[type=email],input[name=email]')", 25_000)
+        val ready = waitFor(emailReadyJs, 25_000)
         if (!ready) return false
         if (!fill(emailSel, addr)) return false
         delay(600)

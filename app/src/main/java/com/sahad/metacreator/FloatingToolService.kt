@@ -9,28 +9,48 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.widget.AppCompatButton
 
 class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
 
     companion object {
         @Volatile var isRunning = false
+        @Volatile var appInForeground = false
+        private var instance: FloatingToolService? = null
+
+        fun setAppVisible(visible: Boolean) {
+            appInForeground = visible
+            instance?.let { s ->
+                s.mainHandler.post {
+                    if (visible && !s.panelVisible) {
+                        s.ball?.visibility = View.GONE
+                    } else if (!visible && !s.panelVisible) {
+                        s.ball?.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var wm: WindowManager
     private var ball: View? = null
     private var panel: View? = null
@@ -50,6 +70,7 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        instance = this
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         startForegroundSafe()
         addBall()
@@ -59,6 +80,7 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
 
     override fun onDestroy() {
         isRunning = false
+        if (instance === this) instance = null
         EngineHost.controller?.attachPreview(null)
         Logger.removeSink(this)
         ResultStore.removeListener(this)
@@ -75,21 +97,31 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addBall() {
-        val v = View(this).apply { setBackgroundResource(R.drawable.bg_ball) }
+        val dm = resources.displayMetrics
+        val container = FrameLayout(this).apply {
+            setBackgroundResource(R.drawable.bg_ball)
+            val icon = ImageView(this@FloatingToolService).apply {
+                setImageResource(R.drawable.ic_ball)
+                layoutParams = FrameLayout.LayoutParams(22.dp, 22.dp, Gravity.CENTER)
+            }
+            addView(icon)
+            visibility = if (appInForeground) View.GONE else View.VISIBLE
+        }
         val p = WindowManager.LayoutParams(
-            56.dp, 56.dp, overlayType(),
+            46.dp, 46.dp, overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 24; y = 260
+            x = dm.widthPixels - 58.dp
+            y = 420
         }
-        ball = v
+        ball = container
 
         var downX = 0f; var downY = 0f
         var startX = 0; var startY = 0
         var dragged = false
 
-        v.setOnTouchListener { _, e ->
+        container.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX; downY = e.rawY
@@ -99,11 +131,10 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX
                     val dy = e.rawY - downY
-                    if (kotlin.math.abs(dx) > 12 || kotlin.math.abs(dy) > 12) dragged = true
-                    val dm = resources.displayMetrics
-                    p.x = (startX + dx.toInt()).coerceIn(0, dm.widthPixels - 56.dp)
-                    p.y = (startY + dy.toInt()).coerceIn(0, dm.heightPixels - 56.dp)
-                    runCatching { wm.updateViewLayout(v, p) }
+                    if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) dragged = true
+                    p.x = (startX + dx.toInt()).coerceIn(0, dm.widthPixels - 46.dp)
+                    p.y = (startY + dy.toInt()).coerceIn(0, dm.heightPixels - 46.dp)
+                    runCatching { wm.updateViewLayout(container, p) }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -113,18 +144,24 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
                 else -> false
             }
         }
-        runCatching { wm.addView(v, p) }
+        runCatching { wm.addView(container, p) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun togglePanel() {
         if (panelVisible) { hidePanel(); return }
+        ball?.visibility = View.GONE
         val themed = ContextThemeWrapper(this, R.style.Theme_SahadMetaCreator)
         val v = LayoutInflater.from(themed).inflate(R.layout.floating_overlay, null)
 
         val header = v.findViewById<TextView>(R.id.headerTitle)
         val fPassword = v.findViewById<EditText>(R.id.fPassword)
         val fCount = v.findViewById<EditText>(R.id.fCount)
+        val fTabControl = v.findViewById<AppCompatButton>(R.id.fTabControl)
+        val fTabMonitor = v.findViewById<AppCompatButton>(R.id.fTabMonitor)
+        val fSubLog = v.findViewById<AppCompatButton>(R.id.fSubLog)
+        val fSubWeb = v.findViewById<AppCompatButton>(R.id.fSubWeb)
+
         fControlContainer = v.findViewById(R.id.fControlContainer)
         fMonitorContainer = v.findViewById(R.id.fMonitorContainer)
         fLog = v.findViewById(R.id.fLog)
@@ -154,27 +191,35 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
             stopSelf()
         }
 
-        v.findViewById<Button>(R.id.fTabControl).setOnClickListener {
+        fTabControl.setOnClickListener {
             fControlContainer?.visibility = View.VISIBLE
             fMonitorContainer?.visibility = View.GONE
+            fTabControl.setBackgroundResource(R.drawable.btn_primary); fTabControl.setTextColor(Color.WHITE)
+            fTabMonitor.setBackgroundResource(R.drawable.btn_slate); fTabMonitor.setTextColor(Color.parseColor("#CBD5E1"))
             EngineHost.controller?.attachPreview(null)
         }
-        v.findViewById<Button>(R.id.fTabMonitor).setOnClickListener {
+        fTabMonitor.setOnClickListener {
             fControlContainer?.visibility = View.GONE
             fMonitorContainer?.visibility = View.VISIBLE
+            fTabMonitor.setBackgroundResource(R.drawable.btn_primary); fTabMonitor.setTextColor(Color.WHITE)
+            fTabControl.setBackgroundResource(R.drawable.btn_slate); fTabControl.setTextColor(Color.parseColor("#CBD5E1"))
         }
-        v.findViewById<Button>(R.id.fSubLog).setOnClickListener {
+        fSubLog.setOnClickListener {
             fMonitorLogScroll?.visibility = View.VISIBLE
             fWebHost?.visibility = View.GONE
+            fSubLog.setBackgroundResource(R.drawable.btn_primary); fSubLog.setTextColor(Color.WHITE)
+            fSubWeb.setBackgroundResource(R.drawable.btn_slate); fSubWeb.setTextColor(Color.parseColor("#CBD5E1"))
             EngineHost.controller?.attachPreview(null)
         }
-        v.findViewById<Button>(R.id.fSubWeb).setOnClickListener {
+        fSubWeb.setOnClickListener {
             fMonitorLogScroll?.visibility = View.GONE
             fWebHost?.visibility = View.VISIBLE
+            fSubWeb.setBackgroundResource(R.drawable.btn_primary); fSubWeb.setTextColor(Color.WHITE)
+            fSubLog.setBackgroundResource(R.drawable.btn_slate); fSubLog.setTextColor(Color.parseColor("#CBD5E1"))
             EngineHost.controller?.attachPreview(fWebHost)
         }
 
-        v.findViewById<Button>(R.id.fStart).setOnClickListener {
+        v.findViewById<AppCompatButton>(R.id.fStart).setOnClickListener {
             val ctrl = EngineHost.controller
             if (ctrl == null) {
                 Toast.makeText(this, "প্রথমে অ্যাপটি ওপেন করুন", Toast.LENGTH_SHORT).show()
@@ -188,14 +233,14 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
                 ctrl.startFlow(pwd, cnt)
             }
         }
-        v.findViewById<Button>(R.id.fStop).setOnClickListener {
+        v.findViewById<AppCompatButton>(R.id.fStop).setOnClickListener {
             EngineHost.controller?.stopFlow()
             header.text = "Sahad ● READY"
         }
-        v.findViewById<Button>(R.id.fClear).setOnClickListener {
+        v.findViewById<AppCompatButton>(R.id.fClear).setOnClickListener {
             EngineHost.controller?.clearWebData()
         }
-        v.findViewById<Button>(R.id.fCopy).setOnClickListener {
+        v.findViewById<AppCompatButton>(R.id.fCopy).setOnClickListener {
             val text = ResultStore.all().joinToString("\n")
             if (text.isBlank()) {
                 Toast.makeText(this, "কিছু নেই", Toast.LENGTH_SHORT).show()
@@ -207,7 +252,7 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
         }
 
         val p = WindowManager.LayoutParams(
-            300.dp, WindowManager.LayoutParams.WRAP_CONTENT,
+            304.dp, WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -250,6 +295,7 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
         fResult = null
         fWebHost = null
         panelVisible = false
+        ball?.visibility = if (appInForeground) View.GONE else View.VISIBLE
     }
 
     override fun onLog(line: String) {
