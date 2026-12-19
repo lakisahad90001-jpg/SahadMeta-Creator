@@ -85,7 +85,22 @@ class TempMailApi {
             text
         }
 
-    suspend fun pollForCode(timeoutMs: Long = 120_000): String? = withContext(Dispatchers.IO) {
+    suspend fun snapshotMessageIds(): Set<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val list = JSONObject(get("https://api.mail.tm/messages"))
+                .getJSONArray("hydra:member")
+            buildSet {
+                for (i in 0 until list.length()) {
+                    add(list.getJSONObject(i).getString("id"))
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+
+    suspend fun pollForCode(
+        timeoutMs: Long = 120_000,
+        ignoreIds: Set<String> = emptySet()
+    ): String? = withContext(Dispatchers.IO) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             try {
@@ -93,23 +108,29 @@ class TempMailApi {
                     .getJSONArray("hydra:member")
                 for (i in 0 until list.length()) {
                     val id = list.getJSONObject(i).getString("id")
+                    if (id in ignoreIds) continue
                     val detail = JSONObject(get("https://api.mail.tm/messages/$id"))
                     val subject = detail.optString("subject")
-                    val blob = detail.optString("text") + detail.optString("html") + subject
+                    val textBody = detail.optString("text") + " " + subject
                     val lowerSub = subject.lowercase()
                     val isCodeMail = lowerSub.contains("code") ||
                             lowerSub.contains("confirm") ||
                             lowerSub.contains("verify") ||
-                            lowerSub.contains("security")
+                            lowerSub.contains("security") ||
+                            lowerSub.contains("muse") ||
+                            lowerSub.contains("meta")
                     if (isCodeMail) {
-                        Regex("\\b(\\d{6})\\b").find(blob)?.let { return@withContext it.value }
+                        Regex("\\b(\\d{6})\\b").find(textBody)?.let { return@withContext it.value }
+                        Regex("\\b(\\d{6})\\b").find(detail.optString("html"))?.let { return@withContext it.value }
                     }
                 }
                 for (i in 0 until list.length()) {
                     val id = list.getJSONObject(i).getString("id")
+                    if (id in ignoreIds) continue
                     val detail = JSONObject(get("https://api.mail.tm/messages/$id"))
-                    val blob = detail.optString("text") + detail.optString("html") + detail.optString("subject")
-                    Regex("\\b(\\d{6})\\b").find(blob)?.let { return@withContext it.value }
+                    val textBody = detail.optString("text") + " " + detail.optString("subject")
+                    Regex("\\b(\\d{6})\\b").find(textBody)?.let { return@withContext it.value }
+                    Regex("\\b(\\d{6})\\b").find(detail.optString("html"))?.let { return@withContext it.value }
                 }
             } catch (e: CancellationException) {
                 throw e

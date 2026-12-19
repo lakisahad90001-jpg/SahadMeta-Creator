@@ -32,6 +32,7 @@ class MetaToolEngine(
     @Volatile private var running = true
     private val tag = "A${displaySlot + 1}"
     private val solver = CaptchaSolver()
+    private var ignoredMailIds: Set<String> = emptySet()
 
     fun stop() { running = false }
 
@@ -96,7 +97,16 @@ class MetaToolEngine(
                   if(!el) return false;
                   var r=el.getBoundingClientRect();
                   if(r.width<=0 || r.height<=0) return false;
+                  if(el.disabled || el.getAttribute('aria-disabled')==='true') return false;
                   el.scrollIntoView({block:'center'});
+                  el.focus();
+                  try{
+                    el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}));
+                    el.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));
+                    el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true}));
+                    el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true}));
+                    el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+                  }catch(e){}
                   el.click();
                   return true;
                 })()
@@ -114,10 +124,11 @@ class MetaToolEngine(
               var partial=$partial;
               function matches(t){
                 for(var j=0;j<want.length;j++){
+                  var w=want[j].toLowerCase();
                   if(partial){
-                    if(t.toLowerCase().indexOf(want[j].toLowerCase())>=0) return true;
+                    if(t.toLowerCase().indexOf(w)>=0) return true;
                   } else {
-                    if(t===want[j]) return true;
+                    if(t.toLowerCase()===w) return true;
                   }
                 }
                 return false;
@@ -126,28 +137,46 @@ class MetaToolEngine(
                 var els=document.querySelectorAll(sel);
                 var best=null;
                 var bestLen=999999;
-                for(var i=0;i<els.length;i++){
+                for(var i=els.length-1;i>=0;i--){
                   var el=els[i];
                   var r=el.getBoundingClientRect();
                   if(r.width<=0 || r.height<=0) continue;
-                  var t=(el.innerText||'').trim();
+                  var txt=(el.innerText||'').trim();
+                  var aria=(el.getAttribute('aria-label')||'').trim();
+                  var val=(el.value||'').trim();
+                  var t=txt || aria || val;
                   if(!t || t.length>200) continue;
-                  if(matches(t) && t.length<bestLen){
+                  if(matches(t) && t.length<=bestLen){
                     best=el;
                     bestLen=t.length;
                   }
                 }
                 return best;
               }
-              var target=pickBest('a,button,[role=button],[role=link]') || pickBest('span,div,p,label');
+              var target=pickBest('button,[role=button],input[type=submit],a,[tabindex="0"]') || pickBest('span,div,p,label');
               if(!target) return false;
-              var clickable=target.closest('a,button,[role=button],[role=link]') || target;
-              clickable.scrollIntoView({block:'center'});
-              clickable.click();
+              var clk=target.closest('button,[role=button],a,[tabindex="0"],input[type=submit]') || target;
+              if(clk.disabled || clk.getAttribute('aria-disabled')==='true') return false;
+              clk.scrollIntoView({block:'center'});
+              clk.focus();
+              try{
+                clk.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}));
+                clk.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));
+                clk.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true}));
+                clk.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true}));
+                clk.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+              }catch(e){}
+              clk.click();
               return true;
             })()
         """
         return unquote(eval(js)) == "true"
+    }
+
+    private suspend fun clickNextOrContinue(): Boolean {
+        if (clickText(listOf("Continue", "Next", "Confirm", "Submit"), partial = false)) return true
+        if (click(submitSel)) return true
+        return clickText(listOf("Continue", "Next"), partial = true)
     }
 
     private suspend fun setSelect(selectors: List<String>, value: String): Boolean {
@@ -190,7 +219,7 @@ class MetaToolEngine(
     )
     private val submitSel = listOf(
         "button[name=websubmit]", "div[role=button][aria-label=Continue]",
-        "button[type=submit]", "div[role=button][aria-label=Next]"
+        "div[role=button][aria-label=Next]", "button[type=submit]", "input[type=submit]"
     )
     private val emailReadyJs =
         "!!document.querySelector('input[type=email],input[name=email],input[name=reg_email__],input[inputmode=email],input[name=contactpoint],input[type=text]')"
@@ -219,7 +248,7 @@ class MetaToolEngine(
     private suspend fun stepEmail(addr: String): Boolean {
         if (!fill(emailSel, addr)) return false
         delay(600)
-        return click(submitSel) || clickText(listOf("Continue", "Next"))
+        return clickNextOrContinue()
     }
 
     private suspend fun pickPopupField(triggerWords: List<String>, optionValues: List<String>): Boolean {
@@ -366,58 +395,82 @@ class MetaToolEngine(
         if (ok) {
             Logger.log("🎂 $tag $year/${monthNames[month - 1][0]}/$day")
             delay(500)
-            click(submitSel) || clickText(listOf("Next", "Continue", "Set", "Save"))
+            clickNextOrContinue() || clickText(listOf("Set", "Save"), partial = false)
         }
         return ok
     }
 
     private suspend fun handleFirstAndSurname(): Boolean {
-        val firstNames = listOf("Sahad", "Rafi", "Nabil", "Tanvir", "Siam", "Arif", "Mahmud")
-        val surnames = listOf("Ahmed", "Islam", "Khan", "Hasan", "Rahman", "Hossain")
-        val fn = firstNames.random()
-        val sn = surnames.random()
+        val alreadyFilled = unquote(eval("""
+            (function(){
+              var boxes=[];
+              var ins=document.querySelectorAll('input[type=text],input:not([type])');
+              for(var i=0;i<ins.length;i++){
+                var r=ins[i].getBoundingClientRect();
+                if(r.width>0 && r.height>0) boxes.push(ins[i]);
+              }
+              return boxes.length>=2 && boxes[0].value.trim().length>0 && boxes[1].value.trim().length>0;
+            })()
+        """)) == "true"
 
-        var fnOk = fill(
-            listOf("input[name*=first]", "input[placeholder*=First]", "input[aria-label*=First]", "input[autocomplete=given-name]"),
-            fn
-        )
-        var snOk = fill(
-            listOf("input[name*=sur]", "input[name*=last]", "input[placeholder*=Sur]", "input[placeholder*=Last]",
-                "input[aria-label*=Sur]", "input[aria-label*=Last]", "input[autocomplete=family-name]"),
-            sn
-        )
-        if (!(fnOk && snOk)) {
-            val twoBoxJs = """
-                (function(){
-                  var boxes=[];
-                  var ins=document.querySelectorAll('input[type=text],input:not([type])');
-                  for(var i=0;i<ins.length;i++){
-                    var r=ins[i].getBoundingClientRect();
-                    if(r.width>0 && r.height>0) boxes.push(ins[i]);
-                  }
-                  if(boxes.length<2) return false;
-                  var proto=HTMLInputElement.prototype;
-                  var d=Object.getOwnPropertyDescriptor(proto,'value');
-                  var vals=['$fn','$sn'];
-                  for(var k=0;k<2;k++){
-                    boxes[k].focus();
-                    if(d&&d.set) d.set.call(boxes[k],vals[k]); else boxes[k].value=vals[k];
-                    boxes[k].dispatchEvent(new Event('input',{bubbles:true}));
-                    boxes[k].dispatchEvent(new Event('change',{bubbles:true}));
-                  }
-                  return true;
-                })()
-            """
-            val filledBoth = unquote(eval(twoBoxJs)) == "true"
-            fnOk = filledBoth
-            snOk = filledBoth
-        }
-        if (fnOk && snOk) {
+        if (!alreadyFilled) {
+            val firstNames = listOf("Sahad", "Rafi", "Nabil", "Tanvir", "Siam", "Arif", "Mahmud")
+            val surnames = listOf("Ahmed", "Islam", "Khan", "Hasan", "Rahman", "Hossain")
+            val fn = firstNames.random()
+            val sn = surnames.random()
+
+            var fnOk = fill(
+                listOf("input[name*=first]", "input[placeholder*=First]", "input[aria-label*=First]", "input[autocomplete=given-name]"),
+                fn
+            )
+            var snOk = fill(
+                listOf("input[name*=sur]", "input[name*=last]", "input[placeholder*=Sur]", "input[placeholder*=Last]",
+                    "input[aria-label*=Sur]", "input[aria-label*=Last]", "input[autocomplete=family-name]"),
+                sn
+            )
+            if (!(fnOk && snOk)) {
+                val twoBoxJs = """
+                    (function(){
+                      var boxes=[];
+                      var ins=document.querySelectorAll('input[type=text],input:not([type])');
+                      for(var i=0;i<ins.length;i++){
+                        var r=ins[i].getBoundingClientRect();
+                        if(r.width>0 && r.height>0) boxes.push(ins[i]);
+                      }
+                      if(boxes.length<2) return false;
+                      var proto=HTMLInputElement.prototype;
+                      var d=Object.getOwnPropertyDescriptor(proto,'value');
+                      var vals=['$fn','$sn'];
+                      for(var k=0;k<2;k++){
+                        boxes[k].focus();
+                        if(d&&d.set) d.set.call(boxes[k],vals[k]); else boxes[k].value=vals[k];
+                        boxes[k].dispatchEvent(new Event('input',{bubbles:true}));
+                        boxes[k].dispatchEvent(new Event('change',{bubbles:true}));
+                        boxes[k].dispatchEvent(new Event('blur',{bubbles:true}));
+                      }
+                      return true;
+                    })()
+                """
+                val okBoth = unquote(eval(twoBoxJs)) == "true"
+                fnOk = okBoth
+                snOk = okBoth
+            }
+            if (!(fnOk && snOk)) return false
             Logger.log("👤 $tag Name: $fn $sn")
-            delay(500)
-            return click(submitSel) || clickText(listOf("Next", "Continue"))
+            delay(700)
         }
-        return false
+
+        val clicked = clickNextOrContinue()
+        if (!clicked) {
+            eval("""
+                (function(){
+                  var f=document.querySelector('form');
+                  if(f && f.requestSubmit) f.requestSubmit();
+                  else if(f) f.submit();
+                })()
+            """)
+        }
+        return clicked
     }
 
     private suspend fun stepMetaSignupLoop(): Boolean {
@@ -472,21 +525,21 @@ class MetaToolEngine(
                 "NAME" -> {
                     idleRounds = 0
                     handleFirstAndSurname()
-                    delay(2000)
+                    delay(2500)
                 }
                 "BIRTHDAY" -> {
                     idleRounds = 0
                     handleBirthday()
-                    delay(2000)
+                    delay(2200)
                 }
                 "PASSWORD" -> {
                     idleRounds = 0
                     if (fill(passSel, password)) {
                         Logger.log("🔑 $tag password filled")
-                        delay(400)
-                        click(submitSel) || clickText(listOf("Next", "Continue"))
+                        delay(500)
+                        clickNextOrContinue()
                     }
-                    delay(2000)
+                    delay(2200)
                 }
                 "NOT_NOW" -> {
                     idleRounds = 0
@@ -495,17 +548,17 @@ class MetaToolEngine(
                     ) {
                         Logger.log("⏭️ $tag clicked Not Now")
                     }
-                    delay(2000)
+                    delay(2200)
                 }
                 "I_AGREE" -> {
                     idleRounds = 0
                     if (clickText(listOf("I agree", "Agree"), partial = true)) {
                         Logger.log("✅ $tag clicked I agree")
                     }
-                    delay(2500)
+                    delay(2800)
                 }
                 else -> {
-                    val acted = clickText(listOf("Confirm", "Create", "Sign up", "Next", "Continue"), partial = false)
+                    val acted = clickNextOrContinue() || clickText(listOf("Create", "Sign up"), partial = false)
                     if (acted) {
                         delay(2000)
                     } else {
@@ -532,20 +585,21 @@ class MetaToolEngine(
         if (!loaded) return false
         delay(1200)
         if (unquote(eval(emailReadyJs)) != "true") {
-            clickText(listOf("Continue with email", "Sign in", "Log in", "Use email"), partial = true)
+            clickText(listOf("Continue with email", "Use email", "Sign in", "Log in", "Get started"), partial = true)
             delay(1500)
         }
         val ready = waitFor(emailReadyJs, 25_000)
         if (!ready) return false
+        ignoredMailIds = mail.snapshotMessageIds()
         if (!fill(emailSel, addr)) return false
         delay(600)
-        return click(submitSel) || clickText(listOf("Continue", "Next"))
+        return clickNextOrContinue()
     }
 
     private suspend fun stepCode(): Boolean {
-        val code = mail.pollForCode() ?: return false
+        val code = mail.pollForCode(ignoreIds = ignoredMailIds) ?: return false
         if (!running) return false
-        Logger.log("🔑 $tag code $code")
+        Logger.log("🔑 $tag Muse code $code")
         val boxes = unquote(eval("document.querySelectorAll('input[maxlength=\"1\"]').length"))
             .toIntOrNull() ?: 0
         if (boxes >= 4) {
@@ -565,20 +619,29 @@ class MetaToolEngine(
                 delay(150)
             }
             delay(800)
-            click(submitSel) || clickText(listOf("Continue", "Next"))
+            clickNextOrContinue()
             return true
         }
         if (!fill(listOf("input[name=confirmation_code]", "input[name=code]",
-                "input[inputmode=numeric]", "input[type=tel]"), code)) return false
+                "input[inputmode=numeric]", "input[type=tel]", "input[type=text]"), code)) return false
         delay(500)
-        return click(submitSel) || clickText(listOf("Continue", "Next"))
+        return clickNextOrContinue()
     }
 
     private suspend fun stepSuspensionContinue(): Boolean {
-        val seen = waitFor("document.body.innerText.toLowerCase().indexOf('suspend')>=0", 30_000)
+        val seen = waitFor(
+            "document.body.innerText.toLowerCase().indexOf('suspend')>=0 || " +
+                    "!!document.querySelector('img[src^=\"data:image\"],img[alt*=aptcha]')",
+            35_000
+        )
         if (!seen) return false
+        if (unquote(eval("!!document.querySelector('img[src^=\"data:image\"],img[alt*=aptcha]')")) == "true") {
+            return true
+        }
         Logger.log("⛔ $tag suspended")
-        return clickText(listOf("Continue", "Next"))
+        clickNextOrContinue()
+        delay(1500)
+        return true
     }
 
     private suspend fun captureCaptchaBitmap(): Bitmap? {
@@ -600,7 +663,9 @@ class MetaToolEngine(
         val geom = unquote(eval("""
             (function(){
               var img=document.querySelector('img[src^="data:image"]')
-                    || document.querySelector('img[alt*=aptcha]');
+                    || document.querySelector('img[alt*=aptcha]')
+                    || document.querySelector('img[src*=captcha]')
+                    || document.querySelector('[role=dialog] img');
               if(!img) return '';
               var r=img.getBoundingClientRect();
               return r.left+','+r.top+','+r.width+','+r.height+','+window.innerWidth;
@@ -625,11 +690,12 @@ class MetaToolEngine(
     }
 
     private suspend fun solveCaptchaOnce(): Boolean {
+        waitFor("!!document.querySelector('img[src^=\"data:image\"],img[alt*=aptcha],img[src*=captcha],[role=dialog] img')", 15_000)
         val crop = captureCaptchaBitmap() ?: return false
         val digits = solver.solve(crop)
         if (digits == null) {
             Logger.log("🤖 $tag OCR miss")
-            clickText(listOf("Get a new code", "Try another"))
+            clickText(listOf("Get a new code", "Try another", "New code"), partial = true)
             delay(1500)
             return false
         }
@@ -637,11 +703,11 @@ class MetaToolEngine(
         val filled = fill(listOf("input[name=captcha_response]", "input[name=captcha]",
             "input[inputmode=numeric]", "input[type=text]"), digits)
         delay(400)
-        val submitted = click(submitSel) || clickText(listOf("Continue", "Next", "Submit"))
+        val submitted = clickNextOrContinue()
         delay(2500)
-        val stillCaptcha = unquote(eval("!!document.querySelector('img[src^=\"data:image\"]')")) == "true"
+        val stillCaptcha = unquote(eval("!!document.querySelector('img[src^=\"data:image\"],img[alt*=aptcha],img[src*=captcha]')")) == "true"
         if (stillCaptcha) {
-            clickText(listOf("Get a new code", "Try another"))
+            clickText(listOf("Get a new code", "Try another", "New code"), partial = true)
             delay(1500)
             return false
         }
@@ -654,55 +720,108 @@ class MetaToolEngine(
             return false
         }
         val clicked = click(listOf("input[type=file]")) ||
-                clickText(listOf("Upload", "Choose file", "Add photo"))
+                clickText(listOf("Upload", "Choose file", "Add photo", "Take selfie", "Upload photo"), partial = true)
         if (!clicked) return false
-        delay(4000)
-        clickText(listOf("Continue", "Next", "Submit"))
+        delay(4500)
+        clickNextOrContinue()
         return true
     }
 
     private suspend fun stepRestored(): Boolean {
         val ok = waitFor("document.body.innerText.toLowerCase().indexOf('restored')>=0", 60_000)
-        if (ok) Logger.log("✅ $tag restored")
+        if (ok) {
+            Logger.log("✅ $tag restored")
+            delay(1000)
+            clickNextOrContinue() || clickText(listOf("Done"), partial = false)
+            delay(2000)
+        }
         return ok
     }
 
     private fun generateNumber(): String =
         "19" + (0 until 8).joinToString("") { Random.nextInt(0, 10).toString() }
 
-    private suspend fun stepPhone(number: String): Boolean {
-        val ok = clickText(listOf("SMS", "Phone number", "Text message", "Add phone number"), partial = true)
-        delay(2500)
-        if (!ok) return false
-        if (!fill(listOf("input[name=phone_number]", "input[type=tel]",
-                "input[inputmode=numeric]"), number)) return false
-        delay(600)
-        return click(submitSel) || clickText(listOf("Continue", "Next"))
-    }
-
-    private suspend fun stepContactInfo(number: String): Boolean {
-        withContext(Dispatchers.Main) { web.loadUrl("https://www.facebook.com/settings?tab=contact") }
-        delay(4000)
-        val ok = clickText(listOf("Add mobile number", "Add phone number", "Add new number"), partial = true)
-        delay(2000)
-        if (!ok) return false
-        if (!fill(listOf("input[type=tel]", "input[inputmode=numeric]"), number)) return false
-        delay(500)
-        return clickText(listOf("Add", "Save", "Continue", "Next"))
-    }
-
-    private suspend fun stepExtractSecret(): String? {
+    private suspend fun openTwoFactorPage() {
         withContext(Dispatchers.Main) {
             web.loadUrl("https://www.facebook.com/settings?tab=security&section=two_factor")
         }
-        delay(5000)
-        clickText(listOf("Authenticator app", "Authentication app"), partial = true)
-        delay(2500)
-        clickText(listOf("Can't scan QR code?", "Can't scan"), partial = true)
+        delay(4500)
+        val has2fa = unquote(eval("document.body.innerText.toLowerCase().indexOf('authenticator')>=0 || document.body.innerText.toLowerCase().indexOf('text message')>=0 || document.body.innerText.toLowerCase().indexOf('sms')>=0")) == "true"
+        if (!has2fa) {
+            withContext(Dispatchers.Main) {
+                web.loadUrl("https://accountscenter.meta.com/password_and_security/two_factor/")
+            }
+            delay(4000)
+        }
+    }
+
+    private suspend fun openContactInfoPage() {
+        withContext(Dispatchers.Main) {
+            web.loadUrl("https://www.facebook.com/settings?tab=contact")
+        }
+        delay(4000)
+        val hasContact = unquote(eval("document.body.innerText.toLowerCase().indexOf('contact')>=0 || document.body.innerText.toLowerCase().indexOf('mobile')>=0 || document.body.innerText.toLowerCase().indexOf('email')>=0")) == "true"
+        if (!hasContact) {
+            withContext(Dispatchers.Main) {
+                web.loadUrl("https://accountscenter.meta.com/personal_info/contact_points/")
+            }
+            delay(4000)
+        }
+    }
+
+    private suspend fun stepTwoFactorSms(number: String): Boolean {
+        openTwoFactorPage()
+        val selectedSms = clickText(listOf("Text message (SMS)", "Text message", "SMS", "Phone number"), partial = true)
+        if (!selectedSms) return false
+        delay(800)
+        clickNextOrContinue()
         delay(2000)
-        val body = unquote(eval("""
+
+        clickText(listOf("Bangladesh", "+880"), partial = true)
+        delay(300)
+
+        if (!fill(listOf("input[name=phone_number]", "input[type=tel]", "input[inputmode=numeric]", "input[type=text]"), number)) {
+            return false
+        }
+        delay(600)
+        if (!clickNextOrContinue()) return false
+
+        waitFor("document.body.innerText.toLowerCase().indexOf('code')>=0 || !!document.querySelector('input[maxlength=\"1\"],input[name*=code]')", 20_000)
+        Logger.log("📱 $tag SMS code prompt reached (skipping code)")
+        return true
+    }
+
+    private suspend fun stepContactAddNumber(number: String): Boolean {
+        openContactInfoPage()
+        val ok = clickText(listOf("Add new contact", "Add mobile number", "Add phone number", "Add new number"), partial = true)
+        delay(2000)
+        if (!ok) return false
+        clickText(listOf("Add mobile number", "Add phone number"), partial = true)
+        delay(1000)
+        if (!fill(listOf("input[type=tel]", "input[inputmode=numeric]", "input[name*=phone]", "input[type=text]"), number)) {
+            return false
+        }
+        delay(600)
+        val clicked = clickNextOrContinue() || clickText(listOf("Add", "Save"), partial = true)
+        delay(3000)
+        Logger.log("➕ $tag added mobile +880$number to Contact Info")
+        return clicked
+    }
+
+    private suspend fun stepTwoFactorAppAndVerify(): String? {
+        openTwoFactorPage()
+        val appClicked = clickText(listOf("Authenticator app", "Authentication app"), partial = true)
+        if (!appClicked) return null
+        delay(800)
+        clickNextOrContinue()
+        delay(2500)
+
+        clickText(listOf("Can't scan QR code?", "Can't scan", "Copy key"), partial = true)
+        delay(2000)
+
+        val secret = unquote(eval("""
             (function(){
-              var els=document.querySelectorAll('div,span,code,pre,kbd');
+              var els=document.querySelectorAll('div,span,code,pre,kbd,p');
               for(var i=0;i<els.length;i++){
                 var t=(els[i].innerText||'').trim().replace(/\s+/g,'');
                 if(/^[A-Z2-7]{16,64}$/.test(t)){
@@ -711,31 +830,58 @@ class MetaToolEngine(
               }
               return '';
             })()
-        """))
-        val key = if (body.isNotBlank()) body else null
-        if (key != null) Logger.log("🔐 $tag secret $key")
-        return key
-    }
+        """)).takeIf { it.isNotBlank() } ?: return null
 
-    private suspend fun stepVerifyTotp(secret: String): Boolean {
-        fill(listOf("input[name*=name]", "input[placeholder*=Name]", "input[type=text]"), "Sahad")
-        delay(300)
-        val code = TotpGenerator.generate(secret)
-        val filled = fill(listOf("input[name=approvals_code]", "input[name=code]",
-            "input[inputmode=numeric]", "input[type=text]"), code)
-        delay(400)
-        return filled && (clickText(listOf("Verify", "Done", "Continue", "Next")) || click(submitSel))
-    }
+        Logger.log("🔐 $tag 2FA Key: $secret")
 
-    private suspend fun stepDeleteEmail(): Boolean {
-        withContext(Dispatchers.Main) { web.loadUrl("https://www.facebook.com/settings?tab=contact") }
-        delay(4000)
-        val ok = clickText(listOf("Remove email", "Delete email", "Remove"), partial = true)
+        clickNextOrContinue()
+        delay(2000)
+
+        val hasNameInput = unquote(eval("document.body.innerText.toLowerCase().indexOf('name')>=0 && !!document.querySelector('input[type=text]')")) == "true"
+        if (hasNameInput) {
+            fill(listOf("input[name*=name]", "input[placeholder*=Name]", "input[type=text]"), "Sahad")
+            delay(500)
+            clickNextOrContinue()
+            delay(2000)
+        }
+
+        val totp = TotpGenerator.generate(secret)
+        Logger.log("🔢 $tag TOTP: $totp")
+        val filledTotp = fill(
+            listOf("input[name=approvals_code]", "input[name=code]", "input[inputmode=numeric]", "input[type=tel]", "input[type=text]"),
+            totp
+        )
+        if (!filledTotp) return null
+        delay(500)
+        clickNextOrContinue()
+        delay(2500)
+
+        clickText(listOf("Done", "Finish", "Close"), partial = true)
         delay(1500)
-        if (!ok) return false
-        fill(passSel, password)
-        delay(400)
-        return clickText(listOf("Remove", "Confirm", "Save", "Delete"))
+        return secret
+    }
+
+    private suspend fun stepDeleteEmail(addr: String): Boolean {
+        openContactInfoPage()
+        clickText(listOf(addr, "@"), partial = true)
+        delay(1500)
+
+        val delClicked = clickText(listOf("Delete email", "Remove email", "Delete", "Remove"), partial = true)
+        if (!delClicked) return false
+        delay(1500)
+        clickText(listOf("Delete", "Remove", "Continue"), partial = true)
+        delay(1500)
+
+        val hasPass = waitFor("!!document.querySelector('input[type=password]')", 8_000)
+        if (hasPass) {
+            fill(passSel, password)
+            delay(500)
+            clickNextOrContinue()
+            delay(2500)
+        }
+        clickText(listOf("Done", "Close", "OK"), partial = true)
+        Logger.log("🗑️ $tag email deleted")
+        return true
     }
 
     private suspend fun saveDebugShot() {
@@ -778,16 +924,15 @@ class MetaToolEngine(
 
             val number = generateNumber()
             Logger.log("📱 $tag number +880$number")
-            attempt("phone", { stepPhone(number) })
-            attempt("contact", { stepContactInfo(number) })
+            attempt("2fa-sms", { stepTwoFactorSms(number) })
+            attempt("contact-add", { stepContactAddNumber(number) })
 
             var secret = ""
-            attempt("secret", {
-                val k = stepExtractSecret()
+            attempt("2fa-app", {
+                val k = stepTwoFactorAppAndVerify()
                 if (k != null) { secret = k; true } else false
             })
-            attempt("totp", { stepVerifyTotp(secret) })
-            attempt("email-delete", { stepDeleteEmail() })
+            attempt("email-delete", { stepDeleteEmail(addr) })
 
             val line = "+880$number\t$password\t$secret"
             onResult(line)
