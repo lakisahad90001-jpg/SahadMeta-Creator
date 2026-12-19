@@ -219,17 +219,100 @@ class MetaToolEngine(
         return click(submitSel) || clickText(listOf("Continue", "Next"))
     }
 
-    private suspend fun stepBirthday(): Boolean {
-        val day = Random.nextInt(1, 29).toString()
-        val month = Random.nextInt(1, 13).toString()
-        val year = Random.nextInt(1980, 2005).toString()
-        val ready = waitFor("!!document.querySelector('#day,select[name=birthday_day],select')", 20_000)
+    private suspend fun stepGetStarted(): Boolean {
+        val ready = waitFor(
+            "document.body.innerText.toLowerCase().indexOf('get started')>=0 || " +
+                    "!!document.querySelector('select,input[type=date],input[type=password]')",
+            20_000
+        )
         if (!ready) return false
-        val ok1 = setSelect(listOf("#day", "select[name=birthday_day]", "select[aria-label*=Day]"), day)
-        val ok2 = setSelect(listOf("#month", "select[name=birthday_month]", "select[aria-label*=Month]"), month)
-        val ok3 = setSelect(listOf("#year", "select[name=birthday_year]", "select[aria-label*=Year]"), year)
-        Logger.log("🎂 $tag $day/$month/$year")
-        if (!(ok1 && ok2 && ok3)) return false
+        val hasGetStarted = unquote(eval("document.body.innerText.toLowerCase().indexOf('get started')>=0")) == "true"
+        if (hasGetStarted) {
+            val clicked = clickText(listOf("Get started", "Create account"), partial = true)
+            if (clicked) {
+                Logger.log("👉 $tag clicked Get started")
+                delay(2000)
+            }
+            return clicked
+        }
+        return true
+    }
+
+    private suspend fun stepBirthday(): Boolean {
+        if (unquote(eval("document.body.innerText.toLowerCase().indexOf('get started')>=0")) == "true") {
+            clickText(listOf("Get started"), partial = true)
+            delay(2000)
+        }
+        val day = Random.nextInt(1, 29)
+        val month = Random.nextInt(1, 13)
+        val year = Random.nextInt(1980, 2005)
+        val isoDate = "$year-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
+
+        val ready = waitFor(
+            "!!document.querySelector('#day,select[name=birthday_day],select,input[type=date],input[placeholder*=Year],input[placeholder*=YYYY],input[name*=year]')",
+            15_000
+        )
+        if (!ready) {
+            val preview = unquote(eval("(document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,90)"))
+            if (preview.isNotBlank()) Logger.log("📄 $tag page: $preview")
+            return false
+        }
+
+        var ok = false
+        if (unquote(eval("!!document.querySelector('input[type=date]')")) == "true") {
+            ok = fill(listOf("input[type=date]"), isoDate)
+        }
+        if (!ok) {
+            val ok1 = setSelect(listOf("#day", "select[name=birthday_day]", "select[aria-label*=Day]"), day.toString())
+            val ok2 = setSelect(listOf("#month", "select[name=birthday_month]", "select[aria-label*=Month]"), month.toString())
+            val ok3 = setSelect(listOf("#year", "select[name=birthday_year]", "select[aria-label*=Year]"), year.toString())
+            ok = ok1 && ok2 && ok3
+        }
+        if (!ok) {
+            val smartSelectJs = """
+                (function(){
+                  var sels = document.querySelectorAll('select');
+                  if(sels.length < 3) return false;
+                  var mDone=false, dDone=false, yDone=false;
+                  function pickOpt(s, target){
+                    for(var k=0;k<s.options.length;k++){
+                      var o=s.options[k];
+                      if(o.value==String(target) || parseInt(o.value,10)===target || (o.text||'').trim()==String(target)){
+                        s.selectedIndex=k; return true;
+                      }
+                    }
+                    if(target>=0 && target<s.options.length){ s.selectedIndex=target; return true; }
+                    return false;
+                  }
+                  for(var i=0;i<sels.length;i++){
+                    var s=sels[i];
+                    var len=s.options.length;
+                    var sample='';
+                    for(var k=0;k<Math.min(len,4);k++) sample += ' '+(s.options[k].text||'');
+                    if(!mDone && (/jan|feb|month/i.test(sample) || (len>=12 && len<=13))){
+                      mDone=pickOpt(s, $month);
+                    } else if(!yDone && (/year/i.test(sample) || len>=40)){
+                      yDone=pickOpt(s, $year);
+                    } else if(!dDone && (/day/i.test(sample) || (len>=28 && len<=32))){
+                      dDone=pickOpt(s, $day);
+                    }
+                    s.dispatchEvent(new Event('input',{bubbles:true}));
+                    s.dispatchEvent(new Event('change',{bubbles:true}));
+                  }
+                  return mDone && dDone && yDone;
+                })()
+            """
+            ok = unquote(eval(smartSelectJs)) == "true"
+        }
+        if (!ok) {
+            val dOk = fill(listOf("input[name*=day]", "input[placeholder*=Day]", "input[placeholder*=DD]"), day.toString())
+            val mOk = fill(listOf("input[name*=month]", "input[placeholder*=Month]", "input[placeholder*=MM]"), month.toString())
+            val yOk = fill(listOf("input[name*=year]", "input[placeholder*=Year]", "input[placeholder*=YYYY]"), year.toString())
+            ok = dOk && mOk && yOk
+        }
+
+        Logger.log("🎂 $tag $day/$month/$year (ok=$ok)")
+        if (!ok) return false
         delay(500)
         return click(submitSel) || clickText(listOf("Continue", "Next"))
     }
@@ -485,6 +568,7 @@ class MetaToolEngine(
             attempt("open-meta", { stepOpenMetaAuth() })
             val addr = mail.createInbox()
             attempt("email", { stepEmail(addr) })
+            attempt("get-started", { stepGetStarted() })
             attempt("birthday", { stepBirthday() })
             attempt("password", { stepPassword() })
             attempt("username", { stepConfirmSuggestedUsername() })
