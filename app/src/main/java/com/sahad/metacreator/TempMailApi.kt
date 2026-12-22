@@ -49,7 +49,7 @@ class TempMailApi {
             Logger.log("📧 Inbox: $address")
             return@withContext address
         }
-        Logger.log("⚠️ Primary API skip: ${vnErr.message?.take(50)}")
+        Logger.log("⚠️ Primary API skip: ${vnErr.message?.take(55)}")
 
         if (!ApiConfigStore.useBackupFallback) throw vnErr
 
@@ -65,25 +65,40 @@ class TempMailApi {
         address
     }
 
+    private fun parseDomains(rawD: String): List<String> {
+        val out = mutableListOf<String>()
+        val t = rawD.trim()
+        runCatching {
+            val arr = if (t.startsWith("[")) JSONArray(t) else {
+                val o = JSONObject(t)
+                o.optJSONArray("domains") ?: o.optJSONArray("data") ?: JSONArray()
+            }
+            for (i in 0 until arr.length()) {
+                val item = arr.opt(i)
+                val d = when (item) {
+                    is JSONObject -> item.optString("domain").ifBlank { item.optString("name") }
+                    else -> item?.toString() ?: ""
+                }.trim()
+                if (d.contains(".") && !d.contains(" ")) out.add(d)
+            }
+        }
+        if (out.isEmpty()) {
+            Regex("[a-zA-Z0-9-]+\\.[a-zA-Z0-9.-]+").findAll(t).forEach { m ->
+                val v = m.value
+                if (!v.endsWith(".php") && !v.endsWith(".json") && !out.contains(v)) out.add(v)
+            }
+        }
+        return out
+    }
+
     private fun createPrimaryVn() {
         val base = ApiConfigStore.baseUrl.trimEnd('/')
         val key = ApiConfigStore.apiKey.trim()
-        val domainsList = mutableListOf<String>()
+        var domainsList = emptyList<String>()
 
         runCatching {
             val rawD = httpGet("$base?action=domains")
-            val matches = Regex("[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}").findAll(rawD).map { it.value }.toList()
-            for (d in matches) {
-                val dl = d.lowercase()
-                if (!dl.startsWith("tempmailapi.") && !dl.endsWith(".php") && !dl.endsWith(".json")) {
-                    if (!domainsList.contains(d)) domainsList.add(d)
-                }
-            }
-            if (domainsList.isEmpty()) {
-                for (d in matches) {
-                    if (!d.endsWith(".php") && !domainsList.contains(d)) domainsList.add(d)
-                }
-            }
+            domainsList = parseDomains(rawD)
         }
         val chosenDomain = if (domainsList.isNotEmpty()) domainsList.random() else "tempmailapi.io.vn"
 
@@ -98,7 +113,7 @@ class TempMailApi {
 
         val raw = httpGet(createUrl)
         val parsedEmail = extractEmailFromRaw(raw)
-        if (parsedEmail.isNullOrBlank()) error("No email in response: ${raw.take(70)}")
+        if (parsedEmail.isNullOrBlank()) error("No email (${chosenDomain}): ${raw.take(65)}")
         address = parsedEmail
         token = ""
         provider = Provider.PRIMARY_VN
@@ -195,14 +210,21 @@ class TempMailApi {
     }
 
     private fun extractSixDigits(text: String): String? {
-        val clean = text.replace(Regex("https?://\\S+"), " ")
+        val noTagsCompact = text
+            .replace(Regex("</?(?:span|b|strong|em|i|font|u)[^>]*>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("https?://\\S+"), " ")
             .replace(Regex("\\b\\d{2}:\\d{2}(:\\d{2})?\\b"), " ")
-        Regex("(?i)(?:code|otp|pin|verification|confirm)[^\\d\\n]{0,16}(\\d{6})\\b").find(clean)?.let {
+
+        Regex("(?i)(?:code|otp|pin|verification|confirm)[^\\d\\n]{0,18}(\\d{6})\\b").find(noTagsCompact)?.let {
             return it.groupValues[1]
         }
-        Regex("\\b(\\d{6})\\b").find(clean)?.let { return it.groupValues[1] }
-        Regex("\\b(\\d{3})[-\\s](\\d{3})\\b").find(clean)?.let {
+        Regex("\\b(\\d{6})\\b").find(noTagsCompact)?.let { return it.groupValues[1] }
+        Regex("\\b(\\d{3})[-\\s](\\d{3})\\b").find(noTagsCompact)?.let {
             return it.groupValues[1] + it.groupValues[2]
+        }
+        Regex("\\b(\\d)\\s+(\\d)\\s+(\\d)\\s+(\\d)\\s+(\\d)\\s+(\\d)\\b").find(noTagsCompact)?.let {
+            return (1..6).joinToString("") { idx -> it.groupValues[idx] }
         }
         return null
     }
@@ -244,19 +266,17 @@ class TempMailApi {
                                 sub,
                                 item.optString("text"),
                                 item.optString("body"),
+                                item.optString("body_text"),
                                 item.optString("content"),
-                                item.optString("intro")
+                                item.optString("intro"),
+                                item.optString("html"),
+                                item.optString("body_html")
                             ).joinToString(" ")
                             if (loggedIds.add(id)) {
                                 Logger.log("📬 Mail: ${sub.ifBlank { blob }.trim().take(50)}")
                             }
                             extractSixDigits(blob)?.let { return@withContext it }
 
-                            val htmlInline = (item.optString("html") + " " + item.optString("body_html"))
-                                .replace(Regex("<[^>]+>"), " ")
-                            extractSixDigits(htmlInline)?.let { return@withContext it }
-
-                            // Read full message via action=read
                             val readUrl = if (ApiConfigStore.customReadUrl.isNotBlank()) {
                                 ApiConfigStore.customReadUrl
                                     .replace("{api_key}", enc(key))
@@ -269,8 +289,7 @@ class TempMailApi {
                             }
                             val rawRead = runCatching { httpGet(readUrl) }.getOrNull() ?: ""
                             if (rawRead.isNotBlank()) {
-                                val cleanedRead = rawRead.replace(Regex("<[^>]+>"), " ")
-                                extractSixDigits(cleanedRead)?.let { return@withContext it }
+                                extractSixDigits(rawRead)?.let { return@withContext it }
                             }
                             noCodeIds.add(id)
                         }
@@ -286,7 +305,7 @@ class TempMailApi {
                             }
                             val rawRead = runCatching { httpGet(fallbackReadUrl) }.getOrNull() ?: ""
                             if (rawRead.isNotBlank() && rawRead.contains("code", ignoreCase = true)) {
-                                extractSixDigits(rawRead.replace(Regex("<[^>]+>"), " "))?.let { return@withContext it }
+                                extractSixDigits(rawRead)?.let { return@withContext it }
                             }
                         }
                     }
@@ -299,11 +318,19 @@ class TempMailApi {
                             val key = msgKey(e)
                             if (key in noCodeIds) continue
                             val sub = e.optString("subject")
-                            val plain = "$sub ${e.optString("text")} ${e.optString("body")}"
-                            if (loggedIds.add(key)) Logger.log("📬 Mail: ${sub.ifBlank { plain }.trim().take(50)}")
-                            extractSixDigits(plain)?.let { return@withContext it }
-                            val htmlClean = e.optString("html").replace(Regex("<[^>]+>"), " ")
-                            extractSixDigits(htmlClean)?.let { return@withContext it }
+                            val allText = listOf(
+                                sub,
+                                e.optString("text"),
+                                e.optString("body"),
+                                e.optString("body_text"),
+                                e.optString("content"),
+                                e.optString("html"),
+                                e.optString("body_html")
+                            ).joinToString(" ")
+                            if (loggedIds.add(key)) Logger.log("📬 Mail: ${sub.ifBlank { allText }.trim().take(50)}")
+                            extractSixDigits(allText)?.let { return@withContext it }
+                            extractSixDigits(e.toString())?.let { return@withContext it }
+                            Logger.log("🔎 Mail snippet: ${allText.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(90)}")
                             noCodeIds.add(key)
                         }
                     }
@@ -325,8 +352,7 @@ class TempMailApi {
                             val d = JSONObject(det)
                             val sub = d.optString("subject")
                             if (loggedIds.add(id)) Logger.log("📬 Mail: ${sub.take(50)}")
-                            extractSixDigits("$sub ${d.optString("text")}")?.let { return@withContext it }
-                            extractSixDigits(d.optString("html").replace(Regex("<[^>]+>"), " "))?.let { return@withContext it }
+                            extractSixDigits("$sub ${d.optString("text")} ${d.optString("html")}")?.let { return@withContext it }
                             noCodeIds.add(id)
                         }
                     }

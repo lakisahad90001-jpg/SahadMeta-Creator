@@ -7,9 +7,11 @@ import android.util.Base64
 import android.webkit.WebView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.coroutines.resume
@@ -24,19 +26,31 @@ class MetaToolEngine(
     private val ctx: Context,
     private val password: String,
     private val mail: TempMailApi,
+    private val manualEmail: String = "",
     private val onResult: (String) -> Unit,
     private val onFinished: (Boolean) -> Unit
 ) {
     @Volatile private var running = true
     private val tag = "A${displaySlot + 1}"
     private val solver = CaptchaSolver()
+    private val manualCodeChannel = Channel<String>(Channel.UNLIMITED)
 
-    fun stop() { running = false }
+    fun stop() { running = false; manualCodeChannel.close() }
+
+    fun offerManualCode(code: String) {
+        val c = code.trim()
+        if (c.isNotEmpty()) manualCodeChannel.trySend(c)
+    }
+
+    suspend fun submitCodeDirectToWebView(code: String): Boolean {
+        val clean = code.trim()
+        if (clean.isEmpty()) return false
+        return fillAndSubmitCode(clean)
+    }
 
     private suspend fun eval(js: String): String {
-        if (!running) return ""
+        if (!running && js.indexOf("CodeBox") < 0) return ""
         return withContext(Dispatchers.Main) {
-            if (!running) return@withContext ""
             suspendCancellableCoroutine { c ->
                 val ok = runCatching {
                     web.evaluateJavascript(js) { r -> if (c.isActive) c.resume(r ?: "") }
@@ -599,59 +613,87 @@ class MetaToolEngine(
         return false
     }
 
+    private suspend fun fillAndSubmitCode(code: String): Boolean {
+        val safeCode = JSONObject.quote(code.trim())
+        repeat(4) { tryIdx ->
+            val res = unquote(eval("""
+                (function(){
+                  // CodeBox finder across main doc + iframes
+                  var docs=[document];
+                  var ifs=document.querySelectorAll('iframe');
+                  for(var i=0;i<ifs.length;i++){
+                    try{ if(ifs[i].contentDocument) docs.push(ifs[i].contentDocument); }catch(e){}
+                  }
+                  function vis(el){
+                    if(!el) return false;
+                    var r=el.getBoundingClientRect();
+                    var st=window.getComputedStyle(el);
+                    if(st && (st.display==='none'||st.visibility==='hidden')) return false;
+                    return (r.width>0 && r.height>0) || el.maxLength===1;
+                  }
+                  function setV(el,val){
+                    el.focus();
+                    var win=(el.ownerDocument&&el.ownerDocument.defaultView)||window;
+                    var proto=(win.HTMLInputElement||window.HTMLInputElement).prototype;
+                    var d=Object.getOwnPropertyDescriptor(proto,'value');
+                    if(d&&d.set) d.set.call(el,val); else el.value=val;
+                    try{el.dispatchEvent(new InputEvent('input',{bubbles:true,cancelable:true,inputType:'insertText',data:val}));}catch(e){el.dispatchEvent(new Event('input',{bubbles:true}));}
+                    el.dispatchEvent(new Event('change',{bubbles:true}));
+                    el.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));
+                    el.dispatchEvent(new Event('blur',{bubbles:true}));
+                  }
+                  var s=$safeCode;
+                  for(var d=0;d<docs.length;d++){
+                    var doc=docs[d];
+                    var m1=Array.prototype.slice.call(doc.querySelectorAll('input[maxlength="1"]')).filter(vis);
+                    if(m1.length>=4){
+                      for(var k=0;k<m1.length && k<s.length;k++) setV(m1[k], s.charAt(k));
+                      return 'MULTI';
+                    }
+                  }
+                  var sels=['input[name=confirmation_code]','input[name=code]','input[autocomplete="one-time-code"]','input[inputmode=numeric]','input[type=tel]','input[type=number]','input[id*=code]','input[name*=code]','input[type=text]','input:not([type])'];
+                  for(var d=0;d<docs.length;d++){
+                    var doc=docs[d];
+                    for(var i=0;i<sels.length;i++){
+                      var ls=doc.querySelectorAll(sels[i]);
+                      for(var j=0;j<ls.length;j++){
+                        var el=ls[j];
+                        var tp=(el.type||'text').toLowerCase();
+                        if(tp==='hidden'||tp==='password'||tp==='checkbox'||tp==='radio'||tp==='submit'||tp==='button') continue;
+                        var id=((el.id||'')+' '+(el.name||'')+' '+(el.placeholder||'')).toLowerCase();
+                        if(id.indexOf('search')>=0) continue;
+                        if(vis(el)){
+                          setV(el, s);
+                          return 'SINGLE';
+                        }
+                      }
+                    }
+                  }
+                  return 'NONE';
+                })()
+            """))
+            if (res == "MULTI" || res == "SINGLE") {
+                Logger.log("✅ $tag Code filled ($res): $code")
+                delay(700)
+                clickNextOrContinue()
+                return true
+            }
+            if (tryIdx < 3) delay(700)
+        }
+        Logger.log("⚠️ $tag Code box not found")
+        return false
+    }
+
     private suspend fun stepEnterMetaCode(): Boolean {
-        val code = mail.pollForCode() ?: return false
+        val code = if (manualEmail.isNotBlank()) {
+            Logger.log("⏳ $tag Manual email used — Code লিখে SUBMIT চাপুন!")
+            withTimeoutOrNull(180_000) { manualCodeChannel.receive() } ?: return false
+        } else {
+            mail.pollForCode() ?: return false
+        }
         if (!running) return false
         Logger.log("🔑 $tag Meta Code: $code")
-
-        val multiCount = unquote(eval("""
-            (function(){
-              var m1=document.querySelectorAll('input[maxlength="1"]');
-              if(m1.length>=4) return m1.length;
-              var vis=0;
-              var ins=document.querySelectorAll('input[type=text],input[type=tel],input[inputmode=numeric],input:not([type])');
-              for(var i=0;i<ins.length;i++){
-                var r=ins[i].getBoundingClientRect();
-                if(r.width>0 && r.height>0) vis++;
-              }
-              return vis>=4 ? vis : 0;
-            })()
-        """)).toIntOrNull() ?: 0
-
-        if (multiCount >= 4) {
-            for ((i, ch) in code.withIndex()) {
-                eval("""
-                    (function(){
-                      var els=document.querySelectorAll('input[maxlength="1"]');
-                      if(els.length<4){
-                        var arr=[];
-                        var ins=document.querySelectorAll('input[type=text],input[type=tel],input[inputmode=numeric],input:not([type])');
-                        for(var k=0;k<ins.length;k++){
-                          var r=ins[k].getBoundingClientRect();
-                          if(r.width>0 && r.height>0) arr.push(ins[k]);
-                        }
-                        els=arr;
-                      }
-                      var el=els[$i]; if(!el) return false;
-                      el.focus();
-                      var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
-                      if(d&&d.set) d.set.call(el,'$ch'); else el.value='$ch';
-                      el.dispatchEvent(new Event('input',{bubbles:true}));
-                      el.dispatchEvent(new Event('change',{bubbles:true}));
-                      el.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));
-                      return true;
-                    })()
-                """)
-                delay(150)
-            }
-            delay(800)
-            clickNextOrContinue()
-            return true
-        }
-        if (!fill(listOf("input[name=confirmation_code]", "input[name=code]",
-                "input[inputmode=numeric]", "input[type=tel]", "input[type=text]"), code)) return false
-        delay(500)
-        return clickNextOrContinue()
+        return fillAndSubmitCode(code)
     }
 
     private suspend fun captureCaptchaBitmap(): Bitmap? {
@@ -812,14 +854,12 @@ class MetaToolEngine(
         delay(2000)
         dismissJunkPopups()
 
-        // ওপরে কর্নারে Log in / Sign in বাটনে ক্লিক
         if (clickText(listOf("Log in", "Sign in", "Continue with Meta"), partial = true)) {
             Logger.log("👆 $tag clicked meta.ai Log in")
             delay(3500)
             dismissJunkPopups()
         }
 
-        // পপআপে Username বক্স এলে ছোট হাতের অক্ষর + ৫ সংখ্যা বসানো (Name বসাতে হবে না)
         val sawUserPopup = waitFor(
             "!!document.querySelector('input[name*=username],input[placeholder*=username],input[placeholder*=Username],input[aria-label*=username],input[aria-label*=Username]') || " +
                     "(document.body.innerText.toLowerCase().indexOf('username')>=0 && !!document.querySelector('input[type=text],input:not([type])'))",
@@ -890,7 +930,6 @@ class MetaToolEngine(
         delay(2500)
         selectAccountIfPrompted()
 
-        // নিচের অপশন (Text message / SMS) সিলেক্ট করা
         val selectedSms = clickText(listOf("Text message (SMS)", "Text message", "SMS", "Phone number"), partial = true)
         if (!selectedSms) return false
         delay(700)
@@ -906,7 +945,6 @@ class MetaToolEngine(
         delay(600)
         if (!clickNextOrContinue()) return false
 
-        // কোড বসাবে না — কোড স্ক্রিন আসা পর্যন্ত অপেক্ষা
         waitFor("document.body.innerText.toLowerCase().indexOf('code')>=0 || !!document.querySelector('input[maxlength=\"1\"],input[name*=code]')", 20_000)
         Logger.log("📱 $tag SMS code prompt reached (skipping code)")
         return true
@@ -937,7 +975,6 @@ class MetaToolEngine(
         delay(2500)
         selectAccountIfPrompted()
 
-        // উপরের অপশন (Authenticator app) সিলেক্ট করা
         val appClicked = clickText(listOf("Authenticator app", "Authentication app"), partial = true)
         if (!appClicked) return null
         delay(700)
@@ -1024,7 +1061,12 @@ class MetaToolEngine(
         var success = false
         try {
             attempt("open-meta", { stepOpenMetaAuth() })
-            val addr = mail.createInbox()
+            val addr = if (manualEmail.isNotBlank()) {
+                Logger.log("📧 $tag Manual Email: $manualEmail")
+                manualEmail.trim()
+            } else {
+                mail.createInbox()
+            }
             attempt("email", { stepEmail(addr) })
             delay(1500)
             if (!stepMetaSignupLoop()) {

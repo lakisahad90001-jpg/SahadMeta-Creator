@@ -19,13 +19,13 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.widget.AppCompatButton
 
 class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
 
@@ -139,11 +139,6 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
         val header = v.findViewById<TextView>(R.id.headerTitle)
         val fPassword = v.findViewById<EditText>(R.id.fPassword)
         val fCount = v.findViewById<EditText>(R.id.fCount)
-        val fTabControl = v.findViewById<AppCompatButton>(R.id.fTabControl)
-        val fTabMonitor = v.findViewById<AppCompatButton>(R.id.fTabMonitor)
-        val fSubLog = v.findViewById<AppCompatButton>(R.id.fSubLog)
-        val fSubWeb = v.findViewById<AppCompatButton>(R.id.fSubWeb)
-
         fControlContainer = v.findViewById(R.id.fControlContainer)
         fMonitorContainer = v.findViewById(R.id.fMonitorContainer)
         fLog = v.findViewById(R.id.fLog)
@@ -173,35 +168,27 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
             stopSelf()
         }
 
-        fTabControl.setOnClickListener {
+        v.findViewById<Button>(R.id.fTabControl).setOnClickListener {
             fControlContainer?.visibility = View.VISIBLE
             fMonitorContainer?.visibility = View.GONE
-            fTabControl.setBackgroundResource(R.drawable.btn_primary); fTabControl.setTextColor(Color.WHITE)
-            fTabMonitor.setBackgroundResource(R.drawable.btn_slate); fTabMonitor.setTextColor(Color.parseColor("#CBD5E1"))
             EngineHost.controller?.attachPreview(null)
         }
-        fTabMonitor.setOnClickListener {
+        v.findViewById<Button>(R.id.fTabMonitor).setOnClickListener {
             fControlContainer?.visibility = View.GONE
             fMonitorContainer?.visibility = View.VISIBLE
-            fTabMonitor.setBackgroundResource(R.drawable.btn_primary); fTabMonitor.setTextColor(Color.WHITE)
-            fTabControl.setBackgroundResource(R.drawable.btn_slate); fTabControl.setTextColor(Color.parseColor("#CBD5E1"))
         }
-        fSubLog.setOnClickListener {
+        v.findViewById<Button>(R.id.fSubLog).setOnClickListener {
             fMonitorLogScroll?.visibility = View.VISIBLE
             fWebHost?.visibility = View.GONE
-            fSubLog.setBackgroundResource(R.drawable.btn_primary); fSubLog.setTextColor(Color.WHITE)
-            fSubWeb.setBackgroundResource(R.drawable.btn_slate); fSubWeb.setTextColor(Color.parseColor("#CBD5E1"))
             EngineHost.controller?.attachPreview(null)
         }
-        fSubWeb.setOnClickListener {
+        v.findViewById<Button>(R.id.fSubWeb).setOnClickListener {
             fMonitorLogScroll?.visibility = View.GONE
             fWebHost?.visibility = View.VISIBLE
-            fSubWeb.setBackgroundResource(R.drawable.btn_primary); fSubWeb.setTextColor(Color.WHITE)
-            fSubLog.setBackgroundResource(R.drawable.btn_slate); fSubLog.setTextColor(Color.parseColor("#CBD5E1"))
             EngineHost.controller?.attachPreview(fWebHost)
         }
 
-        v.findViewById<AppCompatButton>(R.id.fStart).setOnClickListener {
+        v.findViewById<Button>(R.id.fStart).setOnClickListener {
             val ctrl = EngineHost.controller
             if (ctrl == null) {
                 Toast.makeText(this, "প্রথমে অ্যাপটি ওপেন করুন", Toast.LENGTH_SHORT).show()
@@ -215,14 +202,14 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
                 ctrl.startFlow(pwd, cnt)
             }
         }
-        v.findViewById<AppCompatButton>(R.id.fStop).setOnClickListener {
+        v.findViewById<Button>(R.id.fStop).setOnClickListener {
             EngineHost.controller?.stopFlow()
             header.text = "Sahad ● READY"
         }
-        v.findViewById<AppCompatButton>(R.id.fClear).setOnClickListener {
+        v.findViewById<Button>(R.id.fClear).setOnClickListener {
             EngineHost.controller?.clearWebData()
         }
-        v.findViewById<AppCompatButton>(R.id.fCopy).setOnClickListener {
+        v.findViewById<Button>(R.id.fCopy).setOnClickListener {
             val text = ResultStore.all().joinToString("\n")
             if (text.isBlank()) {
                 Toast.makeText(this, "কিছু নেই", Toast.LENGTH_SHORT).show()
@@ -234,7 +221,7 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
         }
 
         val p = WindowManager.LayoutParams(
-            304.dp, WindowManager.LayoutParams.WRAP_CONTENT,
+            300.dp, WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -293,8 +280,6 @@ class FloatingToolService : Service(), Logger.Sink, ResultStore.Listener {
         if (panelVisible) {
             fLog?.text = ""
             fMonitorLog?.text = ""
-            fLogScroll?.jumpToBottom()
-            fMonitorLogScroll?.jumpToBottom()
         }
     }
 
