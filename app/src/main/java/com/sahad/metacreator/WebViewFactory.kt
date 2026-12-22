@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -25,23 +27,32 @@ object WebViewFactory {
             userAgentString = Config.MOBILE_UA
             loadWithOverviewMode = true
             useWideViewPort = true
-            layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
-            textZoom = 85
             setSupportZoom(true)
             builtInZoomControls = false
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
             allowFileAccess = true
             allowContentAccess = true
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        setBackgroundColor(0xFF0B1120.toInt())
+        setBackgroundColor(0xFF101827.toInt())
 
         webChromeClient = object : WebChromeClient() {
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                result?.confirm(); return true
+            }
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                result?.cancel(); return true
+            }
+            override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult?): Boolean {
+                result?.cancel(); return true
+            }
             override fun onShowFileChooser(
                 webView: WebView?,
                 callback: ValueCallback<Array<Uri>>?,
@@ -57,10 +68,7 @@ object WebViewFactory {
 
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                view?.let { applyResponsiveFit(it) }
-            }
+            override fun onPageFinished(view: WebView?, url: String?) { super.onPageFinished(view, url) }
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) Logger.log("⚠️ Net error: ${error?.description}")
@@ -72,28 +80,6 @@ object WebViewFactory {
                 return true
             }
         }
-    }
-
-    fun applyResponsiveFit(wv: WebView) {
-        val density = wv.resources.displayMetrics.density
-        val widthDp = wv.width / density
-        val mini = widthDp in 1f..270f
-        val vpContent = if (mini) {
-            "width=420, initial-scale=0.43, maximum-scale=2.0, user-scalable=yes"
-        } else {
-            "width=device-width, initial-scale=1.0, maximum-scale=2.0, user-scalable=yes"
-        }
-        wv.evaluateJavascript(
-            """
-            (function(){
-              if(!document.head) return;
-              var m=document.querySelector('meta[name=viewport]');
-              if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
-              m.setAttribute('content','$vpContent');
-            })();
-            """.trimIndent(),
-            null
-        )
     }
 
     fun clearData(web: WebView?) {
